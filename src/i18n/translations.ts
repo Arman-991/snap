@@ -179,6 +179,8 @@ export interface TranslationDictionary {
     adminSeedNote: string;
     anonStatusNote: string;
     contactHelpTitle: string;
+    openAdminPanel: string;
+    appVersionText: string;
   };
   retention: {
     lifetimeSavingsTitle: string;
@@ -456,6 +458,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       adminSeedNote: 'ئەگەر بەشەکانی Firestore بەتاڵ بن، ١٢ بەش و ٦٠ بەرهەم زیاد دەکات.',
       anonStatusNote: 'ناسنامەی کڕیار (Anonymous UID)',
       contactHelpTitle: 'پەیوەندی و یارمەتی',
+      openAdminPanel: 'کردنەوەی پانێڵی بەڕێوەبردن',
+      appVersionText: 'snap market · v1.0',
     },
     retention: {
       lifetimeSavingsTitle: 'کۆی پاشەکەوتت لەگەڵ ئێمە',
@@ -726,6 +730,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       adminSeedNote: 'يضيف 12 قسماً و60 منتجاً و3 بانرات إذا كانت الأقسام فارغة.',
       anonStatusNote: 'معرّف العميل (Anonymous UID)',
       contactHelpTitle: 'التواصل والمساعدة',
+      openAdminPanel: 'فتح لوحة التحكم',
+      appVersionText: 'snap market · v1.0',
     },
     retention: {
       lifetimeSavingsTitle: 'إجمالي توفيرك معنا',
@@ -996,6 +1002,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       adminSeedNote: 'Seeds 12 categories, 60 Erbil products, 3 banners, and settings/store if empty.',
       anonStatusNote: 'Customer session UID',
       contactHelpTitle: 'Contact & Help',
+      openAdminPanel: 'Open Admin Panel',
+      appVersionText: 'snap market · v1.0',
     },
     retention: {
       lifetimeSavingsTitle: 'Your Total Savings With Us',

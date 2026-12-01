@@ -346,16 +346,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidBackupConfig(data) {
+      return data.keys().hasAll(['lastExcelBackupAt', 'lastExcelBackupBy']) &&
+        data.keys().hasOnly(['lastExcelBackupAt', 'lastExcelBackupBy']) &&
+        data.lastExcelBackupAt is timestamp &&
+        data.lastExcelBackupBy is string &&
+        data.lastExcelBackupBy.size() >= 3 &&
+        data.lastExcelBackupBy.size() <= 160;
+    }
+
     // --- Collection Rules ---
 
-    // adminConfig/onesignal: owner & staff get (to trigger push on status update), owner-only write, never public
+    // adminConfig/onesignal: owner & staff get, owner-only write; adminConfig/backups: owner-only get & write, never public
     match /adminConfig/{docId} {
-      allow get: if isValidId(docId) && docId == 'onesignal' && isAdmin();
+      allow get: if isValidId(docId) && (
+        (docId == 'onesignal' && isAdmin()) ||
+        (docId == 'backups' && isOwner())
+      );
       allow list: if false;
-      allow create, update: if isValidId(docId) && docId == 'onesignal' &&
-        isValidOneSignalConfig(incoming()) &&
-        incoming().updatedAt == request.time &&
-        isOwner();
+      allow create, update: if isValidId(docId) && isOwner() && (
+        (docId == 'onesignal' &&
+          isValidOneSignalConfig(incoming()) &&
+          incoming().updatedAt == request.time) ||
+        (docId == 'backups' &&
+          isValidBackupConfig(incoming()) &&
+          incoming().lastExcelBackupAt == request.time)
+      );
       allow delete: if false;
     }
 

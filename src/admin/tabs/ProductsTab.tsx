@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   Database,
   Download,
   Edit3,
   Eye,
   EyeOff,
   FileSpreadsheet,
+  Loader2,
   Plus,
   Search,
   Trash2,
@@ -18,15 +20,20 @@ import type { Category, Language, Product } from '../../types/grocery';
 import {
   applyBulkPricePercent,
   generateProductsCsv,
-  generateProductsCsvTemplate,
   isProductInStock,
   matchesProductSectionFlag,
-  parseProductsCsv,
   type BulkEditRowDraft,
-  type CsvImportPreview,
 } from '../../utils/adminLogic';
+import {
+  buildExcelCommitPayload,
+  buildProductsExcelTemplateWorkbook,
+  downloadExcelBytes,
+  parseExcelOrCsvProducts,
+  type ExcelImportPreview,
+} from '../../utils/excelProducts';
 import { compressImageFileToDataUrl } from '../../utils/imageCompress';
 import { matchesProductSearch } from '../../utils/supermarketLogic';
+import { QuickAddProductModal } from '../components/QuickAddProductModal';
 import type { AdminDictionary } from '../i18n/adminTranslations';
 import {
   bulkCommitProductsAdmin,
@@ -45,6 +52,8 @@ interface ProductsTabProps {
   onRefresh: () => Promise<void>;
   onSeedCatalog?: () => Promise<void>;
   seeding?: boolean;
+  onDownloadWeeklyBackup?: () => Promise<void>;
+  downloadingBackup?: boolean;
 }
 
 function downloadTextFile(filename: string, content: string): void {
@@ -91,11 +100,16 @@ export function ProductsTab({
   onRefresh,
   onSeedCatalog,
   seeding,
+  onDownloadWeeklyBackup,
+  downloadingBackup,
 }: ProductsTabProps) {
   const [mode, setMode] = useState<'table' | 'bulk'>('table');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'in' | 'out'>('all');
+
+  // Mobile-First Quick Add Modal
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   // Add/Edit Product Modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -111,10 +125,14 @@ export function ProductsTab({
   const [percentTarget, setPercentTarget] = useState<'ourPrice' | 'marketPrice'>('ourPrice');
   const [savingBulk, setSavingBulk] = useState(false);
 
-  // CSV Import Preview Modal
-  const csvFileRef = useRef<HTMLInputElement | null>(null);
-  const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
-  const [committingCsv, setCommittingCsv] = useState(false);
+  // Excel (.xlsx) & CSV Import Preview Modal
+  const excelFileRef = useRef<HTMLInputElement | null>(null);
+  const [excelPreview, setExcelPreview] = useState<ExcelImportPreview | null>(null);
+  const [keepExistingPhotos, setKeepExistingPhotos] = useState(true);
+  const [committingImport, setCommittingImport] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const filteredProducts = useMemo(() => {
@@ -222,32 +240,68 @@ export function ProductsTab({
     }
   };
 
-  const handlePickCsvFile = async (file: File | null) => {
+  const handlePickExcelOrCsvFile = async (file: File | null) => {
     if (!file) return;
-    const text = await file.text();
-    const preview = parseProductsCsv(text, categories, products);
-    setCsvPreview(preview);
-    if (csvFileRef.current) csvFileRef.current.value = '';
+    try {
+      const lower = file.name.toLowerCase();
+      const preview = lower.endsWith('.csv')
+        ? parseExcelOrCsvProducts(await file.text(), file.name, categories, products)
+        : parseExcelOrCsvProducts(
+            await file.arrayBuffer(),
+            file.name,
+            categories,
+            products
+          );
+      setKeepExistingPhotos(true);
+      setImportProgress(null);
+      setExcelPreview(preview);
+    } catch (err) {
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Failed to parse Excel/CSV file.'
+      );
+    } finally {
+      if (excelFileRef.current) excelFileRef.current.value = '';
+    }
   };
 
-  const handleCommitCsv = async () => {
-    if (!csvPreview) return;
-    const valid = csvPreview.rows
-      .filter((r) => r.status !== 'invalid' && r.product !== null)
-      .map((r) => ({
-        product: r.product!,
-        isNew: r.status === 'new',
-      }));
-    if (valid.length === 0) return;
+  const handleDownloadExcelTemplate = () => {
+    const bytes = buildProductsExcelTemplateWorkbook(categories);
+    downloadExcelBytes('SnapMarket_Products_Template.xlsx', bytes);
+  };
 
-    setCommittingCsv(true);
+  const handleCommitExcelImport = async () => {
+    if (!excelPreview) return;
+    const payload = buildExcelCommitPayload(excelPreview, keepExistingPhotos);
+    if (payload.length === 0) return;
+
+    const isCsv = excelPreview.fileName.toLowerCase().endsWith('.csv');
+    setCommittingImport(true);
+    setImportProgress({ done: 0, total: payload.length });
     try {
-      const count = await bulkCommitProductsAdmin(actor, valid, 'CSV_IMPORT_PRODUCTS');
-      setCsvPreview(null);
-      setStatusNotice(`${t.common.saved} (${count} CSV rows)`);
+      const count = await bulkCommitProductsAdmin(
+        actor,
+        payload,
+        isCsv ? 'CSV_IMPORT_PRODUCTS' : 'EXCEL_IMPORT_PRODUCTS',
+        {
+          skippedCount: excelPreview.skippedCount,
+          onProgress: (done, total) => setImportProgress({ done, total }),
+        }
+      );
+      setStatusNotice(
+        t.products.importSuccessToast
+          .replace('{count}', String(count))
+          .replace('{created}', String(excelPreview.newCount))
+          .replace('{updated}', String(excelPreview.updateCount))
+      );
+      setExcelPreview(null);
+      setImportProgress(null);
       await onRefresh();
+    } catch (err) {
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Excel import failed.'
+      );
     } finally {
-      setCommittingCsv(false);
+      setCommittingImport(false);
     }
   };
 
@@ -279,12 +333,22 @@ export function ProductsTab({
 
           <button
             type="button"
+            data-testid="admin-quick-add-top-btn"
+            onClick={() => setQuickAddOpen(true)}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#15663C] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#105230] active:scale-95"
+          >
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            <span>+ {t.products.quickAddBtn}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setIsCreating(true);
               setFormError(null);
               setEditingProduct(createEmptyProduct(categories));
             }}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#15663C] px-4 text-xs font-semibold text-white hover:bg-[#105230]"
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[#15663C] bg-white px-4 text-xs font-semibold text-[#15663C] hover:bg-[#EFF6F2]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>{t.products.addProduct}</span>
@@ -339,41 +403,59 @@ export function ProductsTab({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() =>
-              downloadTextFile('bazar-fresh-template.csv', generateProductsCsvTemplate())
-            }
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-xs font-semibold text-[#141A15] hover:bg-[#F5F7F4]"
+            data-testid="admin-import-excel-btn"
+            onClick={() => excelFileRef.current?.click()}
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl bg-[#15663C] px-3.5 text-xs font-bold text-white hover:bg-[#105230] active:scale-95"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>{t.products.importExcel}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="admin-download-excel-template-btn"
+            onClick={handleDownloadExcelTemplate}
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#15663C] bg-[#EFF6F2] px-3.5 text-xs font-semibold text-[#15663C] hover:bg-[#DFEDE5] active:scale-95"
           >
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            <span>{t.products.downloadTemplate}</span>
+            <span>{t.products.downloadExcelTemplate}</span>
           </button>
+          {onDownloadWeeklyBackup && (
+            <button
+              type="button"
+              data-testid="admin-products-weekly-backup-btn"
+              disabled={downloadingBackup}
+              onClick={() => void onDownloadWeeklyBackup()}
+              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-xs font-semibold text-[#141A15] hover:bg-[#F5F7F4] disabled:opacity-60"
+            >
+              {downloadingBackup ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-4 w-4 text-[#15663C]" aria-hidden="true" />
+              )}
+              <span>{t.products.weeklyBackupBtn}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
               downloadTextFile(
-                `bazar-fresh-products-${new Date().toISOString().slice(0, 10)}.csv`,
+                `snap-market-products-${new Date().toISOString().slice(0, 10)}.csv`,
                 generateProductsCsv(products)
               )
             }
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-xs font-semibold text-[#141A15] hover:bg-[#F5F7F4]"
+            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-xs font-semibold text-[#566058] hover:bg-[#F5F7F4]"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>{t.products.exportCsv}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => csvFileRef.current?.click()}
-            className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-[#15663C] bg-[#EFF6F2] px-3.5 text-xs font-semibold text-[#15663C] hover:bg-[#DFEDE5]"
-          >
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>{t.products.importCsv}</span>
-          </button>
           <input
-            ref={csvFileRef}
+            ref={excelFileRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
             className="hidden"
-            onChange={(e) => void handlePickCsvFile(e.target.files?.[0] ?? null)}
+            onChange={(e) =>
+              void handlePickExcelOrCsvFile(e.target.files?.[0] ?? null)
+            }
           />
         </div>
       </div>
@@ -1054,93 +1136,219 @@ export function ProductsTab({
         </div>
       )}
 
-      {/* CSV Import Preview Modal */}
-      {csvPreview && (
+      {/* Excel (.xlsx) / CSV Import Preview Modal */}
+      {excelPreview && (
         <div
+          data-testid="excel-import-preview-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
           <div className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#E5E7E4] bg-white p-5 sm:p-6">
             <div className="flex items-center justify-between border-b border-[#E5E7E4] pb-3">
-              <h2 className="font-display text-lg font-bold text-[#141A15]">
-                {t.products.csvPreviewTitle}
-              </h2>
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-bold text-[#141A15]">
+                  {t.products.excelPreviewTitle}
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-[#566058]">
+                  <span className="font-mono">{excelPreview.fileName}</span>
+                  {excelPreview.sheetName && (
+                    <>
+                      {' · '}
+                      {t.products.excelSheetDetected}:{' '}
+                      <strong className="text-[#141A15]">
+                        {excelPreview.sheetName}
+                      </strong>
+                    </>
+                  )}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setCsvPreview(null)}
+                disabled={committingImport}
+                onClick={() => setExcelPreview(null)}
                 aria-label={t.common.close}
-                className="flex h-12 w-12 items-center justify-center rounded-xl text-[#4E5750]"
+                className="flex h-12 w-12 items-center justify-center rounded-xl text-[#4E5750] hover:bg-[#F3F5F2] disabled:opacity-40"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="mt-4 flex flex-wrap gap-3 text-xs font-bold tabular-nums">
+            <div className="mt-4 flex flex-wrap gap-2.5 text-xs font-bold tabular-nums">
               <span className="rounded-lg bg-[#DCFCE7] px-3 py-1.5 text-[#166534]">
-                {t.products.newRows}: {csvPreview.newCount}
+                {t.products.newRows}: {excelPreview.newCount}
               </span>
               <span className="rounded-lg bg-[#DBEAFE] px-3 py-1.5 text-[#1E40AF]">
-                {t.products.updateRows}: {csvPreview.updateCount}
+                {t.products.updateRows}: {excelPreview.updateCount}
               </span>
-              <span className="rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-[#991B1B]">
-                {t.products.invalidRows}: {csvPreview.invalidCount}
+              <span className="rounded-lg bg-[#FEF3C7] px-3 py-1.5 text-[#92400E]">
+                {t.products.skippedRows}: {excelPreview.skippedCount}
               </span>
             </div>
 
-            <div className="mt-4 max-h-80 overflow-auto rounded-xl border border-[#E5E7E4]">
-              <table className="w-full border-collapse text-start text-xs">
-                <thead className="bg-[#FAFBF9] font-semibold text-[#566058]">
-                  <tr>
-                    <th className="px-3 py-2 text-start">Row</th>
-                    <th className="px-3 py-2 text-start">ID</th>
-                    <th className="px-3 py-2 text-start">Product</th>
-                    <th className="px-3 py-2 text-start">Result</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ECEFEA]">
-                  {csvPreview.rows.map((r) => (
-                    <tr
-                      key={r.rowNumber}
-                      className={r.status === 'invalid' ? 'bg-[#FEF2F2]' : ''}
-                    >
-                      <td className="px-3 py-2 tabular-nums">#{r.rowNumber}</td>
-                      <td className="px-3 py-2 font-mono">{r.rawId || '—'}</td>
-                      <td className="px-3 py-2">{r.rawNameEn || '—'}</td>
-                      <td className="px-3 py-2 font-semibold">
-                        {r.status === 'invalid'
-                          ? r.errors.join('; ')
-                          : r.status.toUpperCase()}
-                      </td>
+            {/* Keep Existing Photos Protection Checkbox (checked by default) */}
+            <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-[#CBE7D5] bg-[#F2FBF5] p-3.5">
+              <input
+                type="checkbox"
+                data-testid="excel-keep-photos-checkbox"
+                checked={keepExistingPhotos}
+                disabled={committingImport}
+                onChange={(e) => setKeepExistingPhotos(e.target.checked)}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-[#15663C]"
+              />
+              <span className="min-w-0">
+                <span className="block text-xs font-bold text-[#115532]">
+                  {t.products.keepExistingPhotosLabel}
+                </span>
+                <span className="mt-0.5 block text-[11px] text-[#3F634C]">
+                  {t.products.keepExistingPhotosHint}
+                </span>
+              </span>
+            </label>
+
+            {/* Chunked WriteBatch Progress Bar */}
+            {committingImport && importProgress && (
+              <div className="mt-4 space-y-1.5 rounded-xl border border-[#D4DAD2] bg-[#FAFBF9] p-3.5">
+                <div className="flex items-center justify-between text-xs font-bold text-[#141A15] tabular-nums">
+                  <span>
+                    {t.products.importingProgress
+                      .replace('{done}', String(importProgress.done))
+                      .replace('{total}', String(importProgress.total))}
+                  </span>
+                  <span>
+                    {importProgress.total > 0
+                      ? Math.round((importProgress.done / importProgress.total) * 100)
+                      : 0}
+                    %
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E4E7E2]">
+                  <div
+                    className="h-full rounded-full bg-[#15663C] transition-all duration-200"
+                    style={{
+                      width: `${
+                        importProgress.total > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (importProgress.done / importProgress.total) * 100
+                              )
+                            )
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {excelPreview.rows.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-[#F0C9C4] bg-[#FDF2F0] p-4 text-center text-xs font-semibold text-[#9A2E20]">
+                {t.products.noValidRowsError}
+              </div>
+            ) : (
+              <div className="mt-4 max-h-80 overflow-auto rounded-xl border border-[#E5E7E4]">
+                <table className="w-full border-collapse text-start text-xs">
+                  <thead className="sticky top-0 bg-[#FAFBF9] font-semibold text-[#566058]">
+                    <tr>
+                      <th className="px-3 py-2 text-start">Row</th>
+                      <th className="px-3 py-2 text-start">ID</th>
+                      <th className="px-3 py-2 text-start">Product</th>
+                      <th className="px-3 py-2 text-start">Result</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECEFEA]">
+                    {excelPreview.rows.map((r) => (
+                      <tr
+                        key={`${r.rowNumber}-${r.rawId}`}
+                        className={r.status === 'skipped' ? 'bg-[#FFFBEB]' : ''}
+                      >
+                        <td className="px-3 py-2 tabular-nums">#{r.rowNumber}</td>
+                        <td className="px-3 py-2 font-mono">{r.rawId || '—'}</td>
+                        <td className="px-3 py-2">
+                          <span className="block font-medium text-[#141A15]">
+                            {r.rawNameKu || r.rawNameEn || '—'}
+                          </span>
+                          {r.rawNameEn && r.rawNameEn !== r.rawNameKu && (
+                            <span className="block text-[11px] text-[#6B756D]">
+                              {r.rawNameEn}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-semibold">
+                          {r.status === 'skipped' ? (
+                            <span className="text-[#B45309]">
+                              {r.reason || 'Skipped'}
+                            </span>
+                          ) : r.status === 'new' ? (
+                            <span className="text-[#15663C]">NEW</span>
+                          ) : (
+                            <span className="text-[#1D4ED8]">UPDATE</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCsvPreview(null)}
-                className="min-h-[48px] rounded-xl border border-[#D4DAD2] px-4 text-xs font-semibold"
+                disabled={committingImport}
+                onClick={() => setExcelPreview(null)}
+                className="min-h-[48px] rounded-xl border border-[#D4DAD2] px-4 text-xs font-semibold disabled:opacity-40"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="button"
+                data-testid="excel-commit-import-btn"
                 disabled={
-                  committingCsv ||
-                  csvPreview.newCount + csvPreview.updateCount === 0
+                  committingImport ||
+                  excelPreview.newCount + excelPreview.updateCount === 0
                 }
-                onClick={() => void handleCommitCsv()}
-                className="min-h-[48px] rounded-xl bg-[#15663C] px-5 text-xs font-bold text-white disabled:opacity-40"
+                onClick={() => void handleCommitExcelImport()}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#15663C] px-5 text-xs font-bold text-white hover:bg-[#105230] disabled:opacity-40"
               >
-                {committingCsv ? t.common.saving : t.products.commitImport}
+                {committingImport && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                )}
+                <span>
+                  {committingImport
+                    ? t.common.saving
+                    : `${t.products.commitImport} (${
+                        excelPreview.newCount + excelPreview.updateCount
+                      })`}
+                </span>
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Mobile Floating "+ Quick Add" Button (thumb-friendly bottom corner on mobile) */}
+      <button
+        type="button"
+        data-testid="admin-quick-add-fab"
+        onClick={() => setQuickAddOpen(true)}
+        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] end-4 z-40 inline-flex min-h-[54px] items-center gap-2 rounded-full bg-[#15663C] px-5 text-sm font-extrabold text-white shadow-[0_10px_28px_rgba(21,102,60,0.42)] transition-transform duration-150 hover:bg-[#105230] active:scale-95 lg:hidden"
+      >
+        <Plus className="h-5 w-5" aria-hidden="true" />
+        <span>{t.products.quickAddBtn}</span>
+      </button>
+
+      {/* Mobile-First Quick Add Item Sheet */}
+      <QuickAddProductModal
+        isOpen={quickAddOpen}
+        t={t}
+        language={language}
+        actor={actor}
+        categories={categories}
+        onClose={() => setQuickAddOpen(false)}
+        onSaved={onRefresh}
+      />
     </div>
   );
 }

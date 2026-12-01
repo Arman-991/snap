@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
+  ArrowLeft,
   BarChart3,
+  CheckCircle2,
   ClipboardList,
   FolderTree,
   Globe,
@@ -13,6 +15,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Store,
   Users,
   X,
 } from 'lucide-react';
@@ -37,6 +40,7 @@ import type {
   BlockedPhoneRecord,
   Category,
   CmsTranslationsDoc,
+  ExcelBackupStatus,
   Language,
   OrderRecord,
   Product,
@@ -44,6 +48,13 @@ import type {
   UserProfile,
 } from '../types/grocery';
 import { getVisibleAdminTabs } from '../utils/adminLogic';
+import {
+  buildWeeklyBackupWorkbook,
+  downloadExcelBytes,
+  evaluateWeeklyBackupStatus,
+} from '../utils/excelProducts';
+import { navigateAppRoute } from '../utils/secretAdminUnlock';
+import { WeeklyBackupBanner } from './components/WeeklyBackupBanner';
 import { ADMIN_TRANSLATIONS } from './i18n/adminTranslations';
 import {
   fetchAdminUsersList,
@@ -53,6 +64,8 @@ import {
   fetchAllUsersAdmin,
   fetchAuditLogsAdmin,
   fetchBlockedPhonesAdmin,
+  fetchExcelBackupStatusAdmin,
+  recordWeeklyExcelBackupAdmin,
   subscribeToAllOrdersAdmin,
   type AdminActor,
 } from './services/adminFirestoreService';
@@ -113,6 +126,13 @@ export default function AdminApp() {
   const [adminUsers, setAdminUsers] = useState<AdminUserRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<ExcelBackupStatus>({
+    lastExcelBackupAtMs: null,
+    lastExcelBackupBy: '',
+  });
+  const [backupStatusLoaded, setBackupStatusLoaded] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [backupToast, setBackupToast] = useState<string | null>(null);
 
   const t = ADMIN_TRANSLATIONS[language];
   const dir = language === 'en' ? 'ltr' : 'rtl';
@@ -134,12 +154,19 @@ export default function AdminApp() {
         return;
       }
 
+      if (user.isAnonymous) {
+        // Storefront anonymous customer navigating via secret 5-tap -> show Email/Password login cleanly
+        setAdminUser(null);
+        setAuthState('login');
+        return;
+      }
+
       setAuthState('checking');
       const record = await fetchAdminRecord(user);
       if (!active) return;
 
       if (!record) {
-        // Non-admin or anonymous customer on /admin -> immediately sign out & show Access Denied
+        // Non-admin authenticated account on /admin -> immediately sign out & show Access Denied
         await signOutCurrentUser().catch(() => undefined);
         if (!active) return;
         setAdminUser(null);
@@ -194,6 +221,7 @@ export default function AdminApp() {
           liveBlocked,
           liveLogs,
           liveAdmins,
+          liveBackupStatus,
         ] = await Promise.all([
           fetchStoreSettings(),
           fetchAllBannersAdmin(),
@@ -201,6 +229,7 @@ export default function AdminApp() {
           fetchBlockedPhonesAdmin(),
           fetchAuditLogsAdmin(150),
           fetchAdminUsersList(),
+          fetchExcelBackupStatusAdmin(),
         ]);
         setSettings(liveSettings);
         setBanners(liveBanners);
@@ -208,6 +237,8 @@ export default function AdminApp() {
         setBlockedPhones(liveBlocked);
         setAuditLogs(liveLogs);
         setAdminUsers(liveAdmins);
+        setBackupStatus(liveBackupStatus);
+        setBackupStatusLoaded(true);
       }
     } catch (err) {
       console.error('Admin data load error:', err);
@@ -279,6 +310,36 @@ export default function AdminApp() {
       setSeeding(false);
     }
   };
+
+  const backupDueStatus = useMemo(
+    () => evaluateWeeklyBackupStatus(backupStatus.lastExcelBackupAtMs),
+    [backupStatus.lastExcelBackupAtMs]
+  );
+
+  const handleDownloadWeeklyBackup = useCallback(async () => {
+    if (!actor || actor.role !== 'owner') return;
+    setDownloadingBackup(true);
+    setBackupToast(null);
+    try {
+      const result = buildWeeklyBackupWorkbook(products, orders, categories);
+      downloadExcelBytes(result.filename, result.bytes);
+      const updated = await recordWeeklyExcelBackupAdmin(actor, {
+        productsCount: result.productsCount,
+        weeklyOrdersCount: result.weeklyOrdersCount,
+        filename: result.filename,
+      });
+      setBackupStatus(updated);
+      setBackupToast(
+        t.backup.backupSuccessToast
+          .replace('{products}', String(result.productsCount))
+          .replace('{orders}', String(result.weeklyOrdersCount))
+      );
+    } catch (err) {
+      console.error('Weekly Excel backup failed:', err);
+    } finally {
+      setDownloadingBackup(false);
+    }
+  }, [actor, categories, orders, products, t.backup.backupSuccessToast]);
 
   const newOrdersCount = useMemo(
     () => orders.filter((o) => o.status === 'New').length,
@@ -355,12 +416,15 @@ export default function AdminApp() {
             >
               {t.accessDenied.backToLogin}
             </button>
-            <a
-              href="/"
-              className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg border border-[#D4DAD2] bg-white px-4 text-sm font-semibold text-[#141A15] hover:bg-[#F6F7F5]"
+            <button
+              type="button"
+              data-testid="admin-view-store-btn"
+              onClick={() => navigateAppRoute('/')}
+              className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#D4DAD2] bg-white px-4 text-sm font-semibold text-[#141A15] hover:bg-[#F6F7F5]"
             >
-              {t.accessDenied.goToStore}
-            </a>
+              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+              <span>{t.accessDenied.goToStore}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -374,16 +438,26 @@ export default function AdminApp() {
         dir={dir}
         className="flex min-h-screen flex-col items-center justify-center bg-[#F6F7F5] p-5"
       >
-        <div className="mb-5 flex w-full max-w-md items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#15663C] text-white">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <span className="text-sm font-bold text-[#141A15]">
-              {t.panelTitle}
-            </span>
-          </div>
+        <div className="mb-4 flex w-full max-w-md flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="admin-view-store-btn"
+            onClick={() => navigateAppRoute('/')}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-xs font-bold text-[#141A15] hover:bg-[#F3F5F2] active:scale-95"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+            <span>{t.viewStore}</span>
+          </button>
           {renderLanguageSwitcher()}
+        </div>
+
+        <div className="mb-3 flex w-full max-w-md items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#15663C] text-white">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <span className="text-sm font-bold text-[#141A15]">
+            {t.panelTitle}
+          </span>
         </div>
 
         <div className="w-full max-w-md rounded-xl border border-[#E4E7E2] bg-white p-6 sm:p-8">
@@ -599,11 +673,55 @@ export default function AdminApp() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="admin-view-store-btn"
+              onClick={() => navigateAppRoute('/')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D4DAD2] bg-white px-3 text-xs font-bold text-[#141A15] hover:bg-[#F3F5F2] active:scale-95"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
+              <Store className="hidden h-3.5 w-3.5 shrink-0 text-[#15663C] sm:inline" aria-hidden="true" />
+              <span>{t.viewStore}</span>
+            </button>
             {renderLanguageSwitcher()}
           </div>
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-6">
+          {backupToast && (
+            <div
+              role="status"
+              data-testid="weekly-backup-toast"
+              className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-[#BCE0CA] bg-[#EFF6F2] px-4 py-2.5 text-xs font-semibold text-[#115532]"
+            >
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{backupToast}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setBackupToast(null)}
+                aria-label={t.common.close}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {adminUser.role === 'owner' &&
+            backupStatusLoaded &&
+            (activeTab === 'orders' ||
+              activeTab === 'products' ||
+              activeTab === 'reports') && (
+              <WeeklyBackupBanner
+                t={t}
+                dueStatus={backupDueStatus}
+                downloading={downloadingBackup}
+                onDownloadBackup={handleDownloadWeeklyBackup}
+              />
+            )}
+
           {activeTab === 'orders' && (
             <OrdersTab
               t={t}
@@ -628,6 +746,12 @@ export default function AdminApp() {
                 adminUser.role === 'owner' ? handleSeedCatalog : undefined
               }
               seeding={seeding}
+              onDownloadWeeklyBackup={
+                adminUser.role === 'owner'
+                  ? handleDownloadWeeklyBackup
+                  : undefined
+              }
+              downloadingBackup={downloadingBackup}
             />
           )}
 

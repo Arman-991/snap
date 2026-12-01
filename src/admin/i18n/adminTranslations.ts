@@ -5,6 +5,7 @@ export interface AdminDictionary {
   ownerRole: string;
   staffRole: string;
   signOut: string;
+  viewStore: string;
   openMenu: string;
   closeMenu: string;
   login: {
@@ -107,6 +108,44 @@ export interface AdminDictionary {
     newRows: string;
     updateRows: string;
     invalidRows: string;
+    skippedRows: string;
+    quickAddBtn: string;
+    quickAddTitle: string;
+    quickAddSubtitle: string;
+    snapPhoto: string;
+    chooseGallery: string;
+    pasteImageUrl: string;
+    removePhoto: string;
+    compressingPhoto: string;
+    nameKuLabel: string;
+    nameArOptional: string;
+    nameEnOptional: string;
+    autoFillHint: string;
+    sizeLabel: string;
+    saveAndAddAnother: string;
+    saveAndClose: string;
+    quickAddSavedCount: string;
+    quickAddOverMarketWarn: string;
+    quickAddSavingsPill: string;
+    importExcel: string;
+    downloadExcelTemplate: string;
+    weeklyBackupBtn: string;
+    excelPreviewTitle: string;
+    excelSheetDetected: string;
+    keepExistingPhotosLabel: string;
+    keepExistingPhotosHint: string;
+    importingProgress: string;
+    importSuccessToast: string;
+    noValidRowsError: string;
+  };
+  backup: {
+    reminderTitle: string;
+    reminderNeverBody: string;
+    reminderOverdueBody: string;
+    downloadCta: string;
+    downloading: string;
+    backupSuccessToast: string;
+    lastBackupLabel: string;
   };
   categories: {
     title: string;
@@ -235,6 +274,7 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
     ownerRole: 'Owner',
     staffRole: 'Staff',
     signOut: 'Sign out',
+    viewStore: 'View Store',
     openMenu: 'Open navigation',
     closeMenu: 'Close navigation',
     login: {
@@ -347,6 +387,44 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       newRows: 'New items',
       updateRows: 'Updates',
       invalidRows: 'Invalid rows',
+      skippedRows: 'Skipped / Invalid',
+      quickAddBtn: 'Quick Add',
+      quickAddTitle: 'Quick Add Item',
+      quickAddSubtitle: 'Snap a photo, type Kurdish name & price, and publish in seconds.',
+      snapPhoto: 'Snap Photo',
+      chooseGallery: 'Gallery',
+      pasteImageUrl: 'Paste Image URL',
+      removePhoto: 'Remove',
+      compressingPhoto: 'Compressing photo…',
+      nameKuLabel: 'Kurdish Sorani Name *',
+      nameArOptional: 'Arabic Name (optional)',
+      nameEnOptional: 'English Name (optional)',
+      autoFillHint: 'Leave Arabic/English blank to auto-fill from Kurdish name.',
+      sizeLabel: 'Size / Unit *',
+      saveAndAddAnother: 'Save & Add Another',
+      saveAndClose: 'Save & Close',
+      quickAddSavedCount: 'Saved {count} item(s)! Ready for next product.',
+      quickAddOverMarketWarn: 'Warning: Our Price is equal to or higher than Market Price.',
+      quickAddSavingsPill: 'Customer saves: {amount} ({pct}%)',
+      importExcel: 'Import Excel (.xlsx)',
+      downloadExcelTemplate: 'Excel Template (.xlsx)',
+      weeklyBackupBtn: 'Weekly Backup (.xlsx)',
+      excelPreviewTitle: 'Excel / CSV Import Preview',
+      excelSheetDetected: 'Sheet',
+      keepExistingPhotosLabel: 'Keep existing product photos when imageUrl is blank in Excel',
+      keepExistingPhotosHint: 'Prevents overwriting photos you already snapped on mobile.',
+      importingProgress: 'Saving {done} of {total} products…',
+      importSuccessToast: 'Imported {count} products ({created} new, {updated} updated).',
+      noValidRowsError: 'No valid product rows found in this file.',
+    },
+    backup: {
+      reminderTitle: 'Weekly Excel Backup Recommended',
+      reminderNeverBody: 'No Excel backup has been downloaded yet. Save a full copy of your products, last 7 days of orders, and categories.',
+      reminderOverdueBody: 'Your last Excel backup was {days} days ago. Download a fresh backup to keep your store data safe.',
+      downloadCta: 'Download Weekly Excel Backup (.xlsx)',
+      downloading: 'Preparing Excel backup…',
+      backupSuccessToast: 'Weekly Excel backup downloaded ({products} products, {orders} weekly orders).',
+      lastBackupLabel: 'Last backup',
     },
     categories: {
       title: 'Categories Management',
@@ -473,6 +551,7 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
     ownerRole: 'خاوەن',
     staffRole: 'ستاف',
     signOut: 'چوونەدەرەوە',
+    viewStore: 'بینینی فرۆشگا',
     openMenu: 'کردنەوەی مینیو',
     closeMenu: 'داخستنی مینیو',
     login: {
@@ -585,6 +664,44 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       newRows: 'بەرهەمی نوێ',
       updateRows: 'نوێکردنەوە',
       invalidRows: 'ڕیزی هەڵە',
+      skippedRows: 'تێپەڕێندراو / هەڵە',
+      quickAddBtn: 'زیادکردنی خێرا',
+      quickAddTitle: 'زیادکردنی خێرای بەرهەم',
+      quickAddSubtitle: 'وێنەیەک بگرە، ناوی کوردی و نرخ بنووسە و لە چەند چرکەیەکدا بڵاوی بکەرەوە.',
+      snapPhoto: 'وێنەگرتن بە کامێرا',
+      chooseGallery: 'گەلەری',
+      pasteImageUrl: 'بەستەری وێنە',
+      removePhoto: 'لابردن',
+      compressingPhoto: 'پەستێوکردنی وێنە…',
+      nameKuLabel: 'ناوی کوردی (سۆرانی) *',
+      nameArOptional: 'ناوی عەرەبی (ئارەزوومەندانە)',
+      nameEnOptional: 'ناوی ئینگلیزی (ئارەزوومەندانە)',
+      autoFillHint: 'ئەگەر عەرەبی یان ئینگلیزی بەتاڵ بن، خۆکار لە ناوی کوردی پڕدەکرێنەوە.',
+      sizeLabel: 'قەبارە / یەکە *',
+      saveAndAddAnother: 'پاشەکەوت و زیادکردنی تر',
+      saveAndClose: 'پاشەکەوت و داخستن',
+      quickAddSavedCount: '{count} بەرهەم پاشەکەوت کرا! ئامادەیە بۆ بەرهەمی دواتر.',
+      quickAddOverMarketWarn: 'ئاگاداری: نرخی ئێمە یەکسانە یان بەرزترە لە نرخی بازاڕ.',
+      quickAddSavingsPill: 'پاشەکەوتی کڕیار: {amount} ({pct}%)',
+      importExcel: 'هاوردەکردنی Excel (.xlsx)',
+      downloadExcelTemplate: 'قاڵبی Excel (.xlsx)',
+      weeklyBackupBtn: 'باکاپی هەفتانە (.xlsx)',
+      excelPreviewTitle: 'پێشبینینی هاوردەکردنی Excel / CSV',
+      excelSheetDetected: 'شیت',
+      keepExistingPhotosLabel: 'پاراستنی وێنەی ئێستای بەرهەمەکان کاتێک imageUrl لە Excel بەتاڵە',
+      keepExistingPhotosHint: 'ڕێگری دەکات لە سڕینەوەی وێنەکان کە بە مۆبایل گرتووتن.',
+      importingProgress: 'پاشەکەوتکردنی {done} لە {total} بەرهەم…',
+      importSuccessToast: '{count} بەرهەم هاوردە کران ({created} نوێ، {updated} نوێکرایەوە).',
+      noValidRowsError: 'هیچ ڕیزێکی دروستی بەرهەم لەم فایلەدا نەدۆزرایەوە.',
+    },
+    backup: {
+      reminderTitle: 'باکاپی هەفتانەی Excel پێشنیار دەکرێت',
+      reminderNeverBody: 'هێشتا هیچ باکاپێکی Excel دانەبەزێنراوە. کۆپییەکی تەواوی بەرهەمەکان و داواکارییەکانی ٧ ڕۆژی ڕابردوو هەڵبگرە.',
+      reminderOverdueBody: 'دوایین باکاپی Excel پێش {days} ڕۆژ بوو. باکاپێکی نوێ دابەزێنە بۆ پاراستنی داتای فرۆشگا.',
+      downloadCta: 'داگرتنی باکاپی هەفتانەی Excel (.xlsx)',
+      downloading: 'ئامادەکردنی فایلی Excel…',
+      backupSuccessToast: 'باکاپی هەفتانە دابەزێنرا ({products} بەرهەم، {orders} داواکاری هەفتە).',
+      lastBackupLabel: 'دوایین باکاپ',
     },
     categories: {
       title: 'بەڕێوەبردنی بەشەکان',
@@ -711,6 +828,7 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
     ownerRole: 'المالك',
     staffRole: 'موظف',
     signOut: 'تسجيل الخروج',
+    viewStore: 'عرض المتجر',
     openMenu: 'فتح القائمة',
     closeMenu: 'إغلاق القائمة',
     login: {
@@ -823,6 +941,44 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       newRows: 'منتجات جديدة',
       updateRows: 'تحديثات',
       invalidRows: 'صفوف غير صالحة',
+      skippedRows: 'تم تخطيها / غير صالحة',
+      quickAddBtn: 'إضافة سريعة',
+      quickAddTitle: 'إضافة منتج سريعة',
+      quickAddSubtitle: 'التقط صورة، اكتب الاسم الكردي والسعر، وانشر خلال ثوانٍ.',
+      snapPhoto: 'التقاط صورة',
+      chooseGallery: 'المعرض',
+      pasteImageUrl: 'لصق رابط صورة',
+      removePhoto: 'حذف',
+      compressingPhoto: 'جاري ضغط الصورة…',
+      nameKuLabel: 'الاسم الكردي (سوراني) *',
+      nameArOptional: 'الاسم العربي (اختياري)',
+      nameEnOptional: 'الاسم الإنجليزي (اختياري)',
+      autoFillHint: 'اترك العربي أو الإنجليزي فارغاً ليُملأ تلقائياً من الاسم الكردي.',
+      sizeLabel: 'الحجم / الوحدة *',
+      saveAndAddAnother: 'حفظ وإضافة آخر',
+      saveAndClose: 'حفظ وإغلاق',
+      quickAddSavedCount: 'تم حفظ {count} منتج! جاهز للمنتج التالي.',
+      quickAddOverMarketWarn: 'تنبيه: سعرنا مساوٍ أو أعلى من سعر السوق.',
+      quickAddSavingsPill: 'توفير العميل: {amount} ({pct}%)',
+      importExcel: 'استيراد Excel (.xlsx)',
+      downloadExcelTemplate: 'قالب Excel (.xlsx)',
+      weeklyBackupBtn: 'نسخة احتياطية (.xlsx)',
+      excelPreviewTitle: 'معاينة استيراد Excel / CSV',
+      excelSheetDetected: 'الورقة',
+      keepExistingPhotosLabel: 'الاحتفاظ بصور المنتجات الحالية عندما يكون imageUrl فارغاً في Excel',
+      keepExistingPhotosHint: 'يمنع مسح الصور التي التقطتها مسبقاً عبر الهاتف.',
+      importingProgress: 'جاري حفظ {done} من {total} منتج…',
+      importSuccessToast: 'تم استيراد {count} منتج ({created} جديد، {updated} محدث).',
+      noValidRowsError: 'لم يتم العثور على صفوف منتجات صالحة في هذا الملف.',
+    },
+    backup: {
+      reminderTitle: 'يُوصى بأخذ نسخة Excel الاحتياطية الأسبوعية',
+      reminderNeverBody: 'لم يتم تنزيل نسخة احتياطية بعد. احتفظ بنسخة كاملة للمنتجات وطلبات آخر 7 أيام والأقسام.',
+      reminderOverdueBody: 'آخر نسخة Excel احتياطية كانت قبل {days} يوماً. نزّل نسخة جديدة لحماية بيانات متجرك.',
+      downloadCta: 'تحميل النسخة الاحتياطية الأسبوعية (.xlsx)',
+      downloading: 'جاري تجهيز ملف Excel…',
+      backupSuccessToast: 'تم تحميل النسخة الأسبوعية ({products} منتج، {orders} طلب أسبوعي).',
+      lastBackupLabel: 'آخر نسخة احتياطية',
     },
     categories: {
       title: 'إدارة الأقسام',

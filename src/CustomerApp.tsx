@@ -31,6 +31,8 @@ import { OrdersPage } from './pages/OrdersPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QuickShoppingListPage } from './pages/QuickShoppingListPage';
 import { syncMedianPushWithUser } from './lib/medianPush';
+import { fetchAdminRecord } from './services/firestoreService';
+import { navigateAppRoute } from './utils/secretAdminUnlock';
 import type {
   AppView,
   CustomerNotificationItem,
@@ -215,6 +217,7 @@ function CustomerAppShell({
   const [notifications, setNotifications] = useState<CustomerNotificationItem[]>(
     () => loadNotificationsFromStorage()
   );
+  const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
 
   const prevOrderStatusesRef = useRef<Map<string, OrderStatus> | null>(null);
   const clearedOrderIdsRef = useRef<Set<string>>(
@@ -286,6 +289,30 @@ function CustomerAppShell({
 
     void syncMedianPushWithUser(uid, hasProfile).catch(() => undefined);
   }, [authProfile.user?.uid, authProfile.profile]);
+
+  // One-Tap Admin Shortcut verification: ONLY check admins/{uid} for authenticated non-anonymous users
+  useEffect(() => {
+    const user = authProfile.user;
+    if (!user || user.isAnonymous) {
+      setIsVerifiedAdmin(false);
+      return;
+    }
+    let active = true;
+    fetchAdminRecord(user)
+      .then((record) => {
+        if (active) {
+          setIsVerifiedAdmin(
+            Boolean(record && (record.role === 'owner' || record.role === 'staff'))
+          );
+        }
+      })
+      .catch(() => {
+        if (active) setIsVerifiedAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authProfile.user]);
 
   // Customer-side real-time orders listener watcher:
   // 1) Clears cart directly from customer session once per order ID when order is New, Confirmed, or Delivered
@@ -845,6 +872,7 @@ function CustomerAppShell({
             onChangeLanguage={setLanguage}
             profile={authProfile.profile}
             uid={authProfile.user?.uid ?? null}
+            isVerifiedAdmin={isVerifiedAdmin}
             anonymousDisabled={authProfile.anonymousDisabled}
             contactLinks={catalog.settings.contactLinks ?? []}
             lifetimeSavings={lifetimeSavings}
@@ -852,6 +880,7 @@ function CustomerAppShell({
             browserAlertStatus={browserAlerts.status}
             onToggleBrowserAlerts={browserAlerts.toggleAlerts}
             onSaveProfile={handleSaveProfile}
+            onOpenAdminPanel={() => navigateAppRoute('/admin')}
             onLogoutReset={async () => {
               cart.clearCart();
               await authProfile.logoutAndReset();

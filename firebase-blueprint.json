@@ -606,12 +606,29 @@
         }
       },
       "required": ["appId", "restApiKey", "enabled", "updatedAt"]
+    },
+    "ExcelBackupStatus": {
+      "title": "ExcelBackupStatus",
+      "description": "Owner-only weekly Excel backup tracking timestamp and actor email (stored at adminConfig/backups).",
+      "type": "object",
+      "properties": {
+        "lastExcelBackupAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastExcelBackupBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        }
+      },
+      "required": ["lastExcelBackupAt", "lastExcelBackupBy"]
     }
   },
   "firestore": {
     "/adminConfig/{docId}": {
       "schema": { "$ref": "#/entities/OneSignalPushConfig" },
-      "description": "Admin-only integration configuration (document ID: onesignal). Readable by owner and staff, writable by owner only."
+      "description": "Admin-only integration & operations config (onesignal: admin read / owner write; backups: owner-only read & write)."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },

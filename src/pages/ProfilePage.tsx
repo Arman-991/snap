@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   BellRing,
@@ -10,6 +10,7 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  ShieldCheck,
 } from 'lucide-react';
 import { LifetimeSavingsCard } from '../components/LifetimeSavingsCard';
 import { OrderAlertsToggle } from '../components/OrderAlertsToggle';
@@ -29,6 +30,10 @@ import type {
   ProfileValidationErrors,
   UserProfile,
 } from '../types/grocery';
+import {
+  createSecretTapTracker,
+  navigateAppRoute,
+} from '../utils/secretAdminUnlock';
 import { normalizeDigits, validateProfileForm } from '../utils/supermarketLogic';
 
 interface ProfilePageProps {
@@ -37,6 +42,7 @@ interface ProfilePageProps {
   onChangeLanguage: (lang: Language) => void;
   profile: UserProfile | null;
   uid: string | null;
+  isVerifiedAdmin?: boolean;
   anonymousDisabled: boolean;
   contactLinks: ContactLinkItem[];
   lifetimeSavings: number;
@@ -45,6 +51,7 @@ interface ProfilePageProps {
   onToggleBrowserAlerts: () => Promise<void>;
   onSaveProfile: (input: ProfileFormInput) => Promise<void>;
   onLogoutReset: () => Promise<void>;
+  onOpenAdminPanel?: () => void;
 }
 
 const LANGUAGES: Language[] = ['ku', 'ar', 'en'];
@@ -61,6 +68,7 @@ export function ProfilePage({
   onChangeLanguage,
   profile,
   uid,
+  isVerifiedAdmin = false,
   anonymousDisabled,
   contactLinks,
   lifetimeSavings,
@@ -69,7 +77,9 @@ export function ProfilePage({
   onToggleBrowserAlerts,
   onSaveProfile,
   onLogoutReset,
+  onOpenAdminPanel,
 }: ProfilePageProps) {
+  const versionTapTrackerRef = useRef(createSecretTapTracker(5, 3000));
   const [fullName, setFullName] = useState(profile?.fullName ?? '');
   const [phoneInput, setPhoneInput] = useState(profile?.phoneDisplay ?? '');
   const [addressText, setAddressText] = useState(profile?.addressText ?? '');
@@ -551,6 +561,23 @@ export function ProfilePage({
         </section>
       )}
 
+      {/* Verified Admin One-Tap Shortcut (NEVER rendered for customers or anonymous users) */}
+      {isVerifiedAdmin && (
+        <section className="rounded-2xl border border-[#CBE7D5] bg-[#F2FBF5] p-4">
+          <button
+            type="button"
+            data-testid="profile-open-admin-btn"
+            onClick={() =>
+              onOpenAdminPanel ? onOpenAdminPanel() : navigateAppRoute('/admin')
+            }
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#15663C] px-4 text-sm font-bold text-white shadow-sm transition-transform duration-100 hover:bg-[#105230] active:scale-95"
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{t.profile.openAdminPanel}</span>
+          </button>
+        </section>
+      )}
+
       {/* PWA Install Card */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E7E4] bg-white p-5">
         <div>
@@ -566,6 +593,22 @@ export function ProfilePage({
         </div>
         <PWAInstallButton t={t} />
       </section>
+
+      {/* Subtle Version Footer (Secret 5-tap within 3s opens /admin inside Median APK) */}
+      <div className="pb-2 pt-1 text-center">
+        <button
+          type="button"
+          data-testid="profile-version-text"
+          onClick={() => {
+            if (versionTapTrackerRef.current.recordTap()) {
+              navigateAppRoute('/admin');
+            }
+          }}
+          className="inline-flex min-h-[36px] items-center justify-center rounded-lg px-3 text-[11px] font-medium text-gray-400 select-none"
+        >
+          {t.profile.appVersionText}
+        </button>
+      </div>
     </main>
   );
 }

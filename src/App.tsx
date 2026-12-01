@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { CustomerApp } from './CustomerApp';
+import { APP_NAVIGATE_EVENT } from './utils/secretAdminUnlock';
 
 const AdminApp = lazy(() => import('./admin/AdminApp'));
 
@@ -13,9 +14,13 @@ export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminPath);
 
   useEffect(() => {
-    const onPopState = () => setIsAdminRoute(isAdminPath());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const syncRoute = () => setIsAdminRoute(isAdminPath());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener(APP_NAVIGATE_EVENT, syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener(APP_NAVIGATE_EVENT, syncRoute);
+    };
   }, []);
 
   if (isAdminRoute) {

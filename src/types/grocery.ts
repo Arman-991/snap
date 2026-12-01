@@ -184,6 +184,11 @@ export interface OneSignalPushConfig {
   updatedAtMs?: number;
 }
 
+export interface ExcelBackupStatus {
+  lastExcelBackupAtMs: number | null;
+  lastExcelBackupBy: string;
+}
+
 export interface ProfileFormInput {
   fullName: string;
   phoneInput: string;

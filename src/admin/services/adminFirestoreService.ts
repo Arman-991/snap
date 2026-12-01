@@ -32,6 +32,7 @@ import type {
   BlockedPhoneRecord,
   Category,
   CmsTranslationsDoc,
+  ExcelBackupStatus,
   OrderAdminNote,
   OrderRecord,
   OrderStatus,
@@ -413,17 +414,24 @@ export async function deleteProductAdmin(
 }
 
 /**
- * Commits bulk price updates or CSV imports in chunked Firestore writeBatches (max 400 ops/batch).
+ * Commits bulk price updates or Excel/CSV imports in chunked Firestore writeBatches (max 400 ops/batch).
  */
 export async function bulkCommitProductsAdmin(
   actor: AdminActor,
   items: Array<{ product: Product; isNew: boolean }>,
-  auditAction: 'BULK_PRICE_UPDATE' | 'CSV_IMPORT_PRODUCTS'
+  auditAction: 'BULK_PRICE_UPDATE' | 'CSV_IMPORT_PRODUCTS' | 'EXCEL_IMPORT_PRODUCTS',
+  options?: {
+    onProgress?: (done: number, total: number) => void;
+    skippedCount?: number;
+  }
 ): Promise<number> {
   const CHUNK_SIZE = 400;
   let committed = 0;
+  let createdCount = 0;
+  let updatedCount = 0;
 
   try {
+    options?.onProgress?.(0, items.length);
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {
       const slice = items.slice(i, i + CHUNK_SIZE);
       const batch = writeBatch(db);
@@ -431,25 +439,91 @@ export async function bulkCommitProductsAdmin(
         const ref = doc(db, 'products', entry.product.id);
         if (entry.isNew) {
           batch.set(ref, buildProductWritePayload(entry.product, true));
+          createdCount += 1;
         } else {
           batch.update(ref, buildProductWritePayload(entry.product, false));
+          updatedCount += 1;
         }
       }
       await batch.commit();
       committed += slice.length;
+      options?.onProgress?.(committed, items.length);
     }
+
+    const actionVerb =
+      auditAction === 'EXCEL_IMPORT_PRODUCTS'
+        ? 'Excel imported'
+        : auditAction === 'CSV_IMPORT_PRODUCTS'
+          ? 'CSV imported'
+          : 'Bulk updated';
 
     await logAdminAction(
       actor,
       auditAction,
       'products',
       `batch_${committed}`,
-      `${auditAction === 'CSV_IMPORT_PRODUCTS' ? 'Imported' : 'Bulk updated'} ${committed} products`,
-      { count: committed }
+      `${actionVerb} ${committed} products (${createdCount} new, ${updatedCount} updated${
+        options?.skippedCount ? `, ${options.skippedCount} skipped` : ''
+      })`,
+      {
+        count: committed,
+        created: createdCount,
+        updated: updatedCount,
+        skipped: options?.skippedCount ?? 0,
+      }
     );
     return committed;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'products/batch');
+  }
+}
+
+// --- Weekly Excel Backup Status (Owner only: adminConfig/backups) ---
+
+export async function fetchExcelBackupStatusAdmin(): Promise<ExcelBackupStatus> {
+  try {
+    const snap = await getDoc(doc(db, 'adminConfig', 'backups'));
+    if (!snap.exists()) {
+      return { lastExcelBackupAtMs: null, lastExcelBackupBy: '' };
+    }
+    const d = snap.data();
+    return {
+      lastExcelBackupAtMs: d.lastExcelBackupAt ? tsToMs(d.lastExcelBackupAt) : null,
+      lastExcelBackupBy: String(d.lastExcelBackupBy || ''),
+    };
+  } catch (err) {
+    console.warn('Could not read adminConfig/backups:', err);
+    return { lastExcelBackupAtMs: null, lastExcelBackupBy: '' };
+  }
+}
+
+export async function recordWeeklyExcelBackupAdmin(
+  actor: AdminActor,
+  stats: { productsCount: number; weeklyOrdersCount: number; filename: string }
+): Promise<ExcelBackupStatus> {
+  const actorEmail = (actor.email || auth.currentUser?.email || 'owner@snapmarket.iq').slice(
+    0,
+    160
+  );
+  try {
+    await setDoc(doc(db, 'adminConfig', 'backups'), {
+      lastExcelBackupAt: serverTimestamp(),
+      lastExcelBackupBy: actorEmail,
+    });
+    await logAdminAction(
+      actor,
+      'WEEKLY_EXCEL_BACKUP',
+      'adminConfig',
+      'backups',
+      `Downloaded weekly Excel backup ${stats.filename} (${stats.productsCount} products, ${stats.weeklyOrdersCount} weekly orders)`,
+      stats
+    );
+    return {
+      lastExcelBackupAtMs: Date.now(),
+      lastExcelBackupBy: actorEmail,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'adminConfig/backups');
   }
 }
 

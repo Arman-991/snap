@@ -12,6 +12,10 @@ import { formatIqd, formatOrderTimestamp } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { CustomerNotificationItem, Language } from '../types/grocery';
 import { TOP_HEADER_BASKET_ID } from '../utils/flyToBasket';
+import {
+  createSecretTapTracker,
+  navigateAppRoute,
+} from '../utils/secretAdminUnlock';
 import { formatDeliveredThankYouTemplate } from '../utils/supermarketLogic';
 
 interface HeaderProps {
@@ -56,6 +60,15 @@ export function Header({
 
   const bellContainerRef = useRef<HTMLDivElement | null>(null);
   const langContainerRef = useRef<HTMLDivElement | null>(null);
+  const logoTapTrackerRef = useRef(createSecretTapTracker(5, 3000));
+
+  const handleLogoTap = () => {
+    if (logoTapTrackerRef.current.recordTap()) {
+      navigateAppRoute('/admin');
+      return;
+    }
+    onSelectMarket();
+  };
 
   useEffect(() => {
     setLogoFailed(false);
@@ -114,7 +127,8 @@ export function Header({
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          onClick={onSelectMarket}
+          data-testid="header-brand-logo"
+          onClick={handleLogoTap}
           className="flex min-h-[40px] min-w-0 items-center gap-2 text-start transition-transform duration-100 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600"
         >
           {logoUrl && !logoFailed ? (
