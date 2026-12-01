@@ -1,7 +1,15 @@
 import * as XLSX from 'xlsx';
-import type { Category, OrderRecord, Product } from '../types/grocery';
+import {
+  DEFAULT_15_CATEGORIES,
+  resolveDefaultPhotoForCategory,
+} from '../data/defaultCategories';
+import type { Category, OrderRecord, Product, Subcategory } from '../types/grocery';
 import { isProductInStock, matchesProductSectionFlag } from './adminLogic';
-import { normalizeDigits } from './supermarketLogic';
+import {
+  mapSlugToStandardCategoryId,
+  normalizeCategorySlugKey,
+} from './productFallbackMedia';
+import { normalizeDigits, normalizeSearchText } from './supermarketLogic';
 
 export const EXCEL_IMPORT_HEADERS = [
   'id',
@@ -47,6 +55,8 @@ export interface ExcelImportPreview {
   newCount: number;
   updateCount: number;
   skippedCount: number;
+  categoriesToAutoCreate: Category[];
+  convertedDriveLinksCount: number;
 }
 
 export interface QuickAddSavingsSummary {
@@ -74,6 +84,56 @@ export function sanitizeSpreadsheetCell(value: unknown): string {
     return `'${str}`;
   }
   return str;
+}
+
+/**
+ * Converts Google Drive sharing links into direct fast image URLs (`lh3.googleusercontent.com/d/FILE_ID=w500`).
+ * Leaves standard `https://`, `http://`, `data:image/...`, and local `/...` paths untouched.
+ */
+export function convertGoogleDriveImageUrl(rawUrl: string): {
+  url: string;
+  wasConverted: boolean;
+} {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) {
+    return { url: '', wasConverted: false };
+  }
+
+  // Pattern 1: https://drive.google.com/file/d/<FILE_ID>/view?...
+  const fileMatch = trimmed.match(
+    /^https?:\/\/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})(?:[/?#]|$)/i
+  );
+  if (fileMatch?.[1]) {
+    return {
+      url: `https://lh3.googleusercontent.com/d/${fileMatch[1]}=w500`,
+      wasConverted: true,
+    };
+  }
+
+  // Pattern 2: https://drive.google.com/open?id=<FILE_ID> or /uc?id=<FILE_ID> or /uc?export=view&id=<FILE_ID> or /thumbnail?id=<FILE_ID>
+  if (/^https?:\/\/drive\.google\.com\/(open|uc|thumbnail)\b/i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const fileId = parsed.searchParams.get('id')?.trim();
+      if (fileId && /^[a-zA-Z0-9_-]{10,}$/.test(fileId)) {
+        return {
+          url: `https://lh3.googleusercontent.com/d/${fileId}=w500`,
+          wasConverted: true,
+        };
+      }
+    } catch {
+      // Fall through to raw URL if malformed
+    }
+  }
+
+  return { url: trimmed, wasConverted: false };
+}
+
+/**
+ * Convenience string-returning wrapper for normalizing product photo links (including Google Drive links).
+ */
+export function normalizeExcelImageUrl(rawUrl: string): string {
+  return convertGoogleDriveImageUrl(rawUrl).url;
 }
 
 /**
@@ -176,6 +236,7 @@ const HEADER_ALIASES: Record<string, string> = {
   sku: 'id',
   categoryid: 'categoryId',
   category: 'categoryId',
+  department: 'categoryId',
   subcategory: 'subcategory',
   subcategoryid: 'subcategory',
   nameku: 'nameKu',
@@ -202,8 +263,28 @@ const HEADER_ALIASES: Record<string, string> = {
   imageurl: 'imageUrl',
   image: 'imageUrl',
   photo: 'imageUrl',
+  photourl: 'imageUrl',
   marketpricenote: 'marketPriceNote',
   note: 'marketPriceNote',
+};
+
+const CATEGORY_REF_HEADER_ALIASES: Record<string, string> = {
+  categoryid: 'id',
+  id: 'id',
+  slug: 'id',
+  nameku: 'nameKu',
+  kurdishname: 'nameKu',
+  namear: 'nameAr',
+  arabicname: 'nameAr',
+  nameen: 'nameEn',
+  englishname: 'nameEn',
+  sortorder: 'sortOrder',
+  order: 'sortOrder',
+  isactive: 'isActive',
+  active: 'isActive',
+  subcategories: 'subcategories',
+  imageurl: 'imageUrl',
+  icon: 'icon',
 };
 
 function sanitizeGeneratedId(
@@ -235,9 +316,395 @@ function sanitizeCategorySlug(raw: string): string {
     .slice(0, 64);
 }
 
+function stableShortHash(input: string): string {
+  let hash = 5381;
+  for (let i = 0; i < input.length; i += 1) {
+    hash = ((hash << 5) + hash + input.charCodeAt(i)) >>> 0;
+  }
+  return hash.toString(36).slice(0, 8);
+}
+
+function formatHumanLabelFromSlug(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'General';
+  if (/[^a-zA-Z0-9_\-\s]/.test(trimmed)) {
+    return trimmed.slice(0, 80);
+  }
+  return trimmed
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b[a-z]/g, (ch) => ch.toUpperCase())
+    .slice(0, 80);
+}
+
+/**
+ * Parses an optional `Categories_Reference` sheet from the workbook so missing categories
+ * can be auto-created with their exact trilingual names and sort order.
+ */
+function parseCategoriesReferenceSheet(
+  workbook: XLSX.WorkBook,
+  baseSortOrder: number
+): Category[] {
+  const sheetNames = workbook.SheetNames ?? [];
+  const refSheetName = sheetNames.find((name) => {
+    const k = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    return k === 'categories_reference' || k === 'categories' || k === 'category_reference';
+  });
+  if (!refSheetName) return [];
+
+  const sheet = workbook.Sheets[refSheetName];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: '',
+    blankrows: false,
+  });
+  if (matrix.length < 2) return [];
+
+  let headerRowIdx = 0;
+  let colMap = new Map<string, number>();
+  for (let r = 0; r < Math.min(matrix.length, 5); r++) {
+    const row = matrix[r];
+    if (!Array.isArray(row)) continue;
+    const map = new Map<string, number>();
+    row.forEach((cell, idx) => {
+      const canonical = CATEGORY_REF_HEADER_ALIASES[normalizeHeaderKey(String(cell ?? ''))];
+      if (canonical && !map.has(canonical)) {
+        map.set(canonical, idx);
+      }
+    });
+    if (map.has('id') && map.size >= 2) {
+      headerRowIdx = r;
+      colMap = map;
+      break;
+    }
+  }
+  if (!colMap.has('id')) return [];
+
+  const getVal = (row: unknown[], key: string): unknown => {
+    const idx = colMap.get(key);
+    return idx === undefined ? '' : (row[idx] ?? '');
+  };
+
+  const parsed: Category[] = [];
+  for (let i = headerRowIdx + 1; i < matrix.length; i++) {
+    const row = Array.isArray(matrix[i]) ? matrix[i] : [];
+    const rawId = String(getVal(row, 'id') ?? '').trim();
+    if (!rawId) continue;
+
+    const cleanId = sanitizeCategorySlug(rawId);
+    if (!cleanId) continue;
+
+    const nameEn = String(getVal(row, 'nameEn') ?? '').trim();
+    const nameKu = String(getVal(row, 'nameKu') ?? '').trim();
+    const nameAr = String(getVal(row, 'nameAr') ?? '').trim();
+    const fallbackLabel = formatHumanLabelFromSlug(nameEn || nameKu || nameAr || rawId);
+
+    const rawSort = Number(getVal(row, 'sortOrder'));
+    const sortOrder =
+      Number.isFinite(rawSort) && rawSort >= 0
+        ? Math.min(1000, Math.round(rawSort))
+        : Math.min(1000, baseSortOrder + parsed.length + 1);
+    const isActive = parseExcelBoolean(getVal(row, 'isActive'), true);
+
+    const rawSubs = String(getVal(row, 'subcategories') ?? '').trim();
+    const subcategories: Subcategory[] = rawSubs
+      ? rawSubs
+          .split(/[,،;|]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 20)
+          .map((subRaw) => {
+            const subId = sanitizeCategorySlug(subRaw) || `sub-${stableShortHash(subRaw)}`;
+            const subLabel = formatHumanLabelFromSlug(subRaw);
+            return {
+              id: subId,
+              nameKu: subLabel,
+              nameAr: subLabel,
+              nameEn: subLabel,
+            };
+          })
+      : [];
+
+    const stub = {
+      id: cleanId,
+      nameKu: (nameKu || fallbackLabel).slice(0, 80),
+      nameAr: (nameAr || nameKu || fallbackLabel).slice(0, 80),
+      nameEn: (nameEn || fallbackLabel).slice(0, 80),
+    };
+    const explicitImg = convertGoogleDriveImageUrl(String(getVal(row, 'imageUrl') ?? '')).url;
+    const defaultPhoto = resolveDefaultPhotoForCategory(stub);
+    const icon = String(getVal(row, 'icon') ?? '').trim() || explicitImg || defaultPhoto;
+
+    parsed.push({
+      ...stub,
+      icon: icon.slice(0, 90000),
+      imageUrl: (explicitImg || defaultPhoto).slice(0, 90000),
+      subcategories,
+      sortOrder,
+      isActive,
+    });
+  }
+
+  return parsed;
+}
+
+/**
+ * Returns true if a spreadsheet row is a summary/totals/averages footer row
+ * that should be silently ignored during product import.
+ */
+function isSummaryOrTotalsRow(
+  rawId: string,
+  rawCategory: string,
+  rawNameKu: string,
+  rawNameAr: string,
+  rawNameEn: string
+): boolean {
+  const candidates = [rawId, rawCategory, rawNameKu, rawNameAr, rawNameEn]
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (candidates.length === 0) return true;
+
+  const summaryPattern =
+    /^(total(\s*[/&]\s*avg(erage)?)?|totals?|grand\s*total|subtotal|summary|avg|average|کۆی\s*گشتی|کۆی|تێکڕا|المجموع|الإجمالي|الملخص)(\b|$)/i;
+
+  if (
+    summaryPattern.test(rawId.trim()) ||
+    summaryPattern.test(rawNameKu.trim()) ||
+    summaryPattern.test(rawNameAr.trim()) ||
+    summaryPattern.test(rawNameEn.trim())
+  ) {
+    return true;
+  }
+
+  const upperId = rawId.trim().toUpperCase();
+  if (
+    upperId.includes('TOTAL / AVG') ||
+    upperId.includes('TOTAL/AVG') ||
+    upperId === 'TOTAL' ||
+    upperId === 'SUMMARY'
+  ) {
+    return true;
+  }
+
+  // Footer row where ID and all names are empty (only numeric totals in price columns)
+  if (!rawId && !rawNameKu && !rawNameAr && !rawNameEn) {
+    return true;
+  }
+
+  return false;
+}
+
+interface SmartCategoryResolver {
+  resolve: (rawCategory: string) => string;
+  getAutoCreatedCategories: () => Category[];
+}
+
+function createSmartCategoryResolver(
+  existingCategories: Category[],
+  referenceSheetCategories: Category[]
+): SmartCategoryResolver {
+  const byLowerId = new Map<string, Category>();
+  const bySlug = new Map<string, Category>();
+  const byNameKey = new Map<string, Category>();
+  const knownIds = new Set<string>();
+
+  const registerCategory = (cat: Category) => {
+    knownIds.add(cat.id);
+    byLowerId.set(cat.id.toLowerCase(), cat);
+
+    const idSlug = normalizeCategorySlugKey(cat.id);
+    if (idSlug && !bySlug.has(idSlug)) {
+      bySlug.set(idSlug, cat);
+    }
+    const standardAlias = mapSlugToStandardCategoryId(cat.id);
+    if (standardAlias && !bySlug.has(normalizeCategorySlugKey(standardAlias))) {
+      bySlug.set(normalizeCategorySlugKey(standardAlias), cat);
+    }
+
+    for (const label of [cat.nameEn, cat.nameKu, cat.nameAr]) {
+      const key = normalizeCategorySlugKey(label);
+      if (key && !byNameKey.has(key)) {
+        byNameKey.set(key, cat);
+      }
+      const normText = normalizeSearchText(label);
+      if (normText && !byNameKey.has(normText)) {
+        byNameKey.set(normText, cat);
+      }
+    }
+  };
+
+  existingCategories.forEach(registerCategory);
+
+  const autoCreateMap = new Map<string, Category>();
+  let nextSortOrder =
+    existingCategories.reduce((max, c) => Math.max(max, Number(c.sortOrder) || 0), 0) + 1;
+
+  const queueAutoCreate = (cat: Category): string => {
+    if (!knownIds.has(cat.id) && !autoCreateMap.has(cat.id)) {
+      const withSort: Category = {
+        ...cat,
+        sortOrder: Math.min(1000, Math.max(1, cat.sortOrder || nextSortOrder++)),
+        isActive: cat.isActive !== false,
+      };
+      autoCreateMap.set(withSort.id, withSort);
+      registerCategory(withSort);
+      return withSort.id;
+    }
+    return cat.id;
+  };
+
+  // Lookup helper inside a candidate pool (Categories_Reference or DEFAULT_15_CATEGORIES)
+  const findInCandidatePool = (
+    raw: string,
+    slugKey: string,
+    standardId: string | null,
+    pool: Category[]
+  ): Category | null => {
+    const lower = raw.toLowerCase();
+    const normText = normalizeSearchText(raw);
+
+    // 1. Exact ID match
+    const byId = pool.find((c) => c.id.toLowerCase() === lower);
+    if (byId) return byId;
+
+    // 2. Normalized slug or standard alias match
+    const bySlugMatch = pool.find((c) => {
+      const cSlug = normalizeCategorySlugKey(c.id);
+      if (cSlug === slugKey) return true;
+      if (standardId && (c.id === standardId || cSlug === normalizeCategorySlugKey(standardId))) {
+        return true;
+      }
+      return false;
+    });
+    if (bySlugMatch) return bySlugMatch;
+
+    // 3. Trilingual name match
+    const byName = pool.find((c) =>
+      [c.nameEn, c.nameKu, c.nameAr].some((name) => {
+        if (!name) return false;
+        return (
+          normalizeCategorySlugKey(name) === slugKey ||
+          normalizeSearchText(name) === normText
+        );
+      })
+    );
+    return byName ?? null;
+  };
+
+  const resolve = (rawCategory: string): string => {
+    const trimmed = rawCategory.trim();
+
+    // Blank category cell -> default to first active category or standard 'groceries'
+    if (!trimmed) {
+      if (existingCategories.length > 0) {
+        return existingCategories[0].id;
+      }
+      const groceriesDefault =
+        DEFAULT_15_CATEGORIES.find((c) => c.id === 'groceries') ?? DEFAULT_15_CATEGORIES[0];
+      return queueAutoCreate(groceriesDefault);
+    }
+
+    const lower = trimmed.toLowerCase();
+    const slugKey = normalizeCategorySlugKey(trimmed);
+    const normText = normalizeSearchText(trimmed);
+    const standardId = mapSlugToStandardCategoryId(trimmed);
+
+    // STEP 1: Exact match on existing category ID (case-insensitive, trimmed)
+    const exactMatch = byLowerId.get(lower);
+    if (exactMatch) return exactMatch.id;
+
+    // STEP 2: Normalized slug match (treat '-', '_', '&', spaces as equivalent + standard aliases)
+    const slugMatch =
+      bySlug.get(slugKey) ??
+      (standardId
+        ? byLowerId.get(standardId.toLowerCase()) ??
+          bySlug.get(normalizeCategorySlugKey(standardId))
+        : undefined);
+    if (slugMatch) return slugMatch.id;
+
+    // STEP 3: Match against existing category nameEn, nameKu, or nameAr
+    const nameMatch = byNameKey.get(slugKey) ?? byNameKey.get(normText);
+    if (nameMatch) return nameMatch.id;
+
+    // STEP 4A: Auto-create from workbook's Categories_Reference sheet (if present)
+    const fromRefSheet = findInCandidatePool(
+      trimmed,
+      slugKey,
+      standardId,
+      referenceSheetCategories
+    );
+    if (fromRefSheet) {
+      // If a standard 15 category matches its ID/slug, enrich missing fields nicely
+      const defaultMatch = findInCandidatePool(
+        fromRefSheet.id,
+        normalizeCategorySlugKey(fromRefSheet.id),
+        mapSlugToStandardCategoryId(fromRefSheet.id),
+        DEFAULT_15_CATEGORIES
+      );
+      const merged: Category = defaultMatch
+        ? {
+            ...defaultMatch,
+            id: fromRefSheet.id,
+            nameKu: fromRefSheet.nameKu || defaultMatch.nameKu,
+            nameAr: fromRefSheet.nameAr || defaultMatch.nameAr,
+            nameEn: fromRefSheet.nameEn || defaultMatch.nameEn,
+            subcategories:
+              fromRefSheet.subcategories.length > 0
+                ? fromRefSheet.subcategories
+                : defaultMatch.subcategories,
+            sortOrder: fromRefSheet.sortOrder || defaultMatch.sortOrder,
+          }
+        : fromRefSheet;
+      return queueAutoCreate(merged);
+    }
+
+    // STEP 4B: Auto-create from our 15 standard supermarket categories
+    const fromDefaults = findInCandidatePool(
+      trimmed,
+      slugKey,
+      standardId,
+      DEFAULT_15_CATEGORIES
+    );
+    if (fromDefaults) {
+      return queueAutoCreate(fromDefaults);
+    }
+
+    // STEP 5: Auto-create a clean custom category so import NEVER blocks with "Unknown categoryId"
+    const cleanId =
+      sanitizeCategorySlug(trimmed) || `cat-${stableShortHash(trimmed)}`;
+    const safeId = cleanId.slice(0, 64);
+    const label = formatHumanLabelFromSlug(trimmed);
+    const photo = resolveDefaultPhotoForCategory({
+      id: safeId,
+      nameEn: label,
+      nameKu: label,
+      nameAr: label,
+    });
+    const customCategory: Category = {
+      id: safeId,
+      nameKu: label,
+      nameAr: label,
+      nameEn: label,
+      icon: photo,
+      imageUrl: photo,
+      subcategories: [],
+      sortOrder: Math.min(1000, nextSortOrder++),
+      isActive: true,
+    };
+    return queueAutoCreate(customCategory);
+  };
+
+  return {
+    resolve,
+    getAutoCreatedCategories: () => Array.from(autoCreateMap.values()),
+  };
+}
+
 /**
  * Parses an `.xlsx`, `.xls`, or `.csv` workbook buffer/string into a validated
  * import preview compatible with the 100-item Erbil supermarket workbook.
+ * Smartly matches or auto-creates categories so rows never fail with "Unknown categoryId",
+ * silently ignores blank & TOTAL/AVG summary rows, and auto-converts Google Drive photo links.
  */
 export function parseExcelOrCsvProducts(
   input: ArrayBuffer | Uint8Array | string,
@@ -259,6 +726,8 @@ export function parseExcelOrCsvProducts(
       newCount: 0,
       updateCount: 0,
       skippedCount: 0,
+      categoriesToAutoCreate: [],
+      convertedDriveLinksCount: 0,
     };
   }
 
@@ -282,6 +751,8 @@ export function parseExcelOrCsvProducts(
       newCount: 0,
       updateCount: 0,
       skippedCount: 0,
+      categoriesToAutoCreate: [],
+      convertedDriveLinksCount: 0,
     };
   }
 
@@ -305,16 +776,27 @@ export function parseExcelOrCsvProducts(
     }
   }
 
-  const categoryIds = new Set(categories.map((c) => c.id));
-  const categoryByLower = new Map(categories.map((c) => [c.id.toLowerCase(), c.id]));
+  const baseSortOrder = categories.reduce(
+    (max, cat) => Math.max(max, Number(cat.sortOrder) || 0),
+    0
+  );
+  const referenceSheetCategories = parseCategoriesReferenceSheet(
+    workbook,
+    baseSortOrder
+  );
+  const categoryResolver = createSmartCategoryResolver(
+    categories,
+    referenceSheetCategories
+  );
+
   const existingById = new Map(existingProducts.map((p) => [p.id, p]));
   const usedIds = new Set(existingProducts.map((p) => p.id));
-  const defaultCategoryId = categories[0]?.id ?? 'produce';
 
   const rows: ExcelImportRowResult[] = [];
   let newCount = 0;
   let updateCount = 0;
   let skippedCount = 0;
+  let convertedDriveLinksCount = 0;
 
   const getCell = (arr: unknown[], key: string): unknown => {
     const idx = colIndexMap.get(key);
@@ -326,7 +808,7 @@ export function parseExcelOrCsvProducts(
     const rowArr = Array.isArray(rawMatrix[i]) ? rawMatrix[i] : [];
     const excelRowNumber = i + 1;
 
-    // Skip completely empty rows silently? Actually record or skip cleanly:
+    // Silently ignore completely blank rows
     const allCellsEmpty = rowArr.every((v) => String(v ?? '').trim() === '');
     if (allCellsEmpty) {
       continue;
@@ -341,38 +823,21 @@ export function parseExcelOrCsvProducts(
     const rawSize = String(getCell(rowArr, 'size') ?? '').trim();
     const rawOurPrice = getCell(rowArr, 'ourPrice');
     const rawMarketPrice = getCell(rowArr, 'marketPrice');
-    const rawImageUrl = String(getCell(rowArr, 'imageUrl') ?? '').trim();
+    const rawImageCell = String(getCell(rowArr, 'imageUrl') ?? '').trim();
     const rawNote = String(getCell(rowArr, 'marketPriceNote') ?? '').trim();
 
-    // Auto-skip summary / totals rows
-    const upperId = rawId.toUpperCase();
-    const upperKu = rawNameKu.toUpperCase();
-    const upperEn = rawNameEn.toUpperCase();
+    // Silently ignore summary / totals / average rows (e.g. "TOTAL / AVG", "TOTAL", "کۆی گشتی")
     if (
-      upperId.includes('TOTAL') ||
-      upperId.includes('SUMMARY') ||
-      upperId.startsWith('کۆی') ||
-      upperId.startsWith('المجموع') ||
-      upperKu.startsWith('TOTAL') ||
-      upperEn.startsWith('TOTAL')
+      isSummaryOrTotalsRow(rawId, rawCategory, rawNameKu, rawNameAr, rawNameEn)
     ) {
-      skippedCount += 1;
-      rows.push({
-        rowNumber: excelRowNumber,
-        rawId,
-        rawNameKu,
-        rawNameEn,
-        status: 'skipped',
-        reason: 'Summary / TOTAL row auto-skipped',
-        product: null,
-        hadBlankImageUrl: !rawImageUrl,
-        existingImageUrl: '',
-      });
       continue;
     }
 
-    // Must have at least Kurdish or English name
-    if (!rawNameKu && !rawNameEn) {
+    const { url: resolvedImageUrl, wasConverted } =
+      convertGoogleDriveImageUrl(rawImageCell);
+
+    // Must have at least one product name (Kurdish, English, or Arabic)
+    if (!rawNameKu && !rawNameEn && !rawNameAr) {
       skippedCount += 1;
       rows.push({
         rowNumber: excelRowNumber,
@@ -382,7 +847,7 @@ export function parseExcelOrCsvProducts(
         status: 'skipped',
         reason: 'Missing product name (nameKu and nameEn are both blank)',
         product: null,
-        hadBlankImageUrl: !rawImageUrl,
+        hadBlankImageUrl: !resolvedImageUrl,
         existingImageUrl: '',
       });
       continue;
@@ -399,7 +864,7 @@ export function parseExcelOrCsvProducts(
         status: 'skipped',
         reason: `Invalid ourPrice (${String(rawOurPrice ?? '').trim() || 'empty'})`,
         product: null,
-        hadBlankImageUrl: !rawImageUrl,
+        hadBlankImageUrl: !resolvedImageUrl,
         existingImageUrl: '',
       });
       continue;
@@ -415,7 +880,7 @@ export function parseExcelOrCsvProducts(
     let resolvedId = rawId;
     if (!resolvedId) {
       resolvedId = sanitizeGeneratedId(
-        rawNameEn || rawNameKu,
+        rawNameEn || rawNameKu || rawNameAr,
         excelRowNumber,
         usedIds
       );
@@ -429,7 +894,7 @@ export function parseExcelOrCsvProducts(
         status: 'skipped',
         reason: 'Invalid product ID (only letters, numbers, _ and - allowed)',
         product: null,
-        hadBlankImageUrl: !rawImageUrl,
+        hadBlankImageUrl: !resolvedImageUrl,
         existingImageUrl: '',
       });
       continue;
@@ -437,43 +902,11 @@ export function parseExcelOrCsvProducts(
       usedIds.add(resolvedId);
     }
 
-    // Resolve categoryId
-    let resolvedCategoryId = rawCategory;
-    if (!resolvedCategoryId) {
-      skippedCount += 1;
-      rows.push({
-        rowNumber: excelRowNumber,
-        rawId: resolvedId,
-        rawNameKu,
-        rawNameEn,
-        status: 'skipped',
-        reason: 'Missing categoryId',
-        product: null,
-        hadBlankImageUrl: !rawImageUrl,
-        existingImageUrl: '',
-      });
-      continue;
-    }
+    // Smart 5-step category matching & auto-creation (never rejects for Unknown categoryId)
+    const resolvedCategoryId = categoryResolver.resolve(rawCategory);
 
-    if (categoryIds.size > 0 && !categoryIds.has(resolvedCategoryId)) {
-      const lowerMatch = categoryByLower.get(resolvedCategoryId.toLowerCase());
-      if (lowerMatch) {
-        resolvedCategoryId = lowerMatch;
-      } else {
-        skippedCount += 1;
-        rows.push({
-          rowNumber: excelRowNumber,
-          rawId: resolvedId,
-          rawNameKu,
-          rawNameEn,
-          status: 'skipped',
-          reason: `Unknown categoryId "${rawCategory}"`,
-          product: null,
-          hadBlankImageUrl: !rawImageUrl,
-          existingImageUrl: '',
-        });
-        continue;
-      }
+    if (wasConverted) {
+      convertedDriveLinksCount += 1;
     }
 
     const nameKu = (rawNameKu || rawNameEn || rawNameAr).slice(0, 120);
@@ -503,7 +936,7 @@ export function parseExcelOrCsvProducts(
 
     const product: Product = {
       id: resolvedId,
-      categoryId: resolvedCategoryId || defaultCategoryId,
+      categoryId: resolvedCategoryId,
       subcategoryId,
       nameKu,
       nameAr,
@@ -513,7 +946,7 @@ export function parseExcelOrCsvProducts(
       marketPrice,
       marketPriceNote: rawNote.slice(0, 200),
       marketPriceUpdatedAt: new Date().toISOString().slice(0, 10),
-      imageUrl: rawImageUrl.slice(0, 90000),
+      imageUrl: resolvedImageUrl.slice(0, 90000),
       section,
       inStock,
       showInDeals,
@@ -529,7 +962,7 @@ export function parseExcelOrCsvProducts(
       rawNameEn: nameEn,
       status,
       product,
-      hadBlankImageUrl: rawImageUrl.length === 0,
+      hadBlankImageUrl: resolvedImageUrl.length === 0,
       existingImageUrl: existing?.imageUrl ?? '',
     });
   }
@@ -541,6 +974,8 @@ export function parseExcelOrCsvProducts(
     newCount,
     updateCount,
     skippedCount,
+    categoriesToAutoCreate: categoryResolver.getAutoCreatedCategories(),
+    convertedDriveLinksCount,
   };
 }
 

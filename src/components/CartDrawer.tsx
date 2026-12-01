@@ -12,12 +12,12 @@ import {
   X,
 } from 'lucide-react';
 
-const FALLBACK_CART_IMAGE = '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
 import { useCartContext } from '../context/CartContext';
 import type { OrderSubmitErrorCode } from '../hooks/useOrders';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type {
+  Category,
   Language,
   OrderRecord,
   StoreSettings,
@@ -25,11 +25,13 @@ import type {
 } from '../types/grocery';
 import { buildWhatsAppUrl } from '../utils/supermarketLogic';
 import { OrderStatusBanner, type ActiveOrderAlert } from './OrderStatusBanner';
+import { ProductMediaImage } from './ProductMediaImage';
 
 interface CartDrawerProps {
   isOpen: boolean;
   t: TranslationDictionary;
   language: Language;
+  categories?: Category[];
   settings: StoreSettings;
   profile: UserProfile | null;
   isOnline: boolean;
@@ -49,6 +51,7 @@ export function CartDrawer({
   isOpen,
   t,
   language,
+  categories,
   settings,
   profile,
   isOnline,
@@ -322,16 +325,12 @@ export function CartDrawer({
                   const name = getNameByLang(product, language);
                   return (
                     <li key={product.id} className="flex gap-3 py-3.5">
-                      <img
-                        src={product.imageUrl || FALLBACK_CART_IMAGE}
+                      <ProductMediaImage
+                        product={product}
+                        categories={categories}
                         alt={name}
-                        loading="lazy"
-                        onError={(e) => {
-                          if (!e.currentTarget.src.endsWith(FALLBACK_CART_IMAGE)) {
-                            e.currentTarget.src = FALLBACK_CART_IMAGE;
-                          }
-                        }}
-                        className="h-16 w-16 shrink-0 rounded-xl bg-[#F3F5F2] object-cover"
+                        className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#F3F5F2]"
+                        imgClassName="h-full w-full object-cover"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">

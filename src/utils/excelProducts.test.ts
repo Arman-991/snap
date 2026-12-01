@@ -7,11 +7,17 @@ import {
   buildProductsExcelTemplateWorkbook,
   buildWeeklyBackupWorkbook,
   computeQuickAddSavings,
+  convertGoogleDriveImageUrl,
   evaluateWeeklyBackupStatus,
   parseExcelOrCsvProducts,
   parseExcelPrice,
   sanitizeSpreadsheetCell,
 } from './excelProducts';
+import {
+  isProductMissingPhoto,
+  resolveProductFallbackPhotoUrl,
+  resolveProductParentCategory,
+} from './productFallbackMedia';
 import { createSecretTapTracker } from './secretAdminUnlock';
 
 const SAMPLE_CATEGORIES: Category[] = [
@@ -89,14 +95,14 @@ test('parseExcelPrice handles commas, spaces, Kurdish/Arabic numerals, and curre
   assert.equal(Number.isNaN(parseExcelPrice('abc')), true);
 });
 
-test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic UTF-8, skips TOTAL & invalid rows', () => {
+test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic UTF-8, silently ignores TOTAL/AVG & blank rows', () => {
   const wb = XLSX.utils.book_new();
 
   // First decoy sheet (Summary) — parser must prefer "Products_Import"
   const wsSummary = XLSX.utils.aoa_to_sheet([['Summary'], ['Total Products', 100]]);
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
 
-  // Products_Import sheet with Kurdish Sorani letters (ۆ، ێ، ڕ، ڵ), Arabic, formula columns, TOTAL row, blank row, empty ID
+  // Products_Import sheet with Kurdish Sorani letters (ۆ، ێ، ڕ، ڵ), Arabic, formula columns, TOTAL/AVG row, blank row, empty ID
   const wsImport = XLSX.utils.aoa_to_sheet([
     [
       'id',
@@ -160,11 +166,11 @@ test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic U
       500,
       22,
     ],
-    // Blank row
+    // Blank row -> silently ignored
     ['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
-    // TOTAL summary row -> must be skipped cleanly
+    // TOTAL / AVG summary row -> must be silently ignored (not counted in skippedCount)
     [
-      'TOTAL',
+      'TOTAL / AVG',
       '',
       '',
       'کۆی گشتی',
@@ -183,7 +189,7 @@ test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic U
       1250,
       '',
     ],
-    // Invalid row (ourPrice = 0) -> skipped with reason
+    // Invalid row (ourPrice = 0) -> counted as skipped with reason
     [
       'p-bad-price',
       'produce',
@@ -218,7 +224,7 @@ test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic U
   assert.equal(preview.sheetName, 'Products_Import');
   assert.equal(preview.updateCount, 1);
   assert.equal(preview.newCount, 1);
-  assert.equal(preview.skippedCount, 2); // TOTAL row + bad price row (blank row omitted cleanly)
+  assert.equal(preview.skippedCount, 1); // ONLY bad price row; TOTAL / AVG and blank row silently ignored!
 
   const updateRow = preview.rows.find((r) => r.status === 'update');
   assert.ok(updateRow?.product);
@@ -242,6 +248,139 @@ test('Excel parser auto-selects Products_Import sheet, preserves Sorani/Arabic U
   const overwritePayload = buildExcelCommitPayload(preview, false);
   const overwrittenTomato = overwritePayload.find((p) => p.product.id === 'p-tomato-1kg');
   assert.equal(overwrittenTomato?.product.imageUrl, '');
+});
+
+test('Smart category matching never fails with Unknown categoryId and auto-creates missing categories from Categories_Reference, defaults, or custom slugs', () => {
+  const wb = XLSX.utils.book_new();
+
+  const wsImport = XLSX.utils.aoa_to_sheet([
+    ['id', 'categoryId', 'nameKu', 'nameAr', 'nameEn', 'size', 'ourPrice', 'marketPrice', 'imageUrl'],
+    // 1) Exact case-insensitive ID match -> 'produce'
+    ['p1', 'PRODUCE', 'سێو', 'تفاح', 'Apple', '1 kg', 1500, 2000, ''],
+    // 2) Slug/alias match -> 'fruits-vegetables' matches existing 'produce'
+    ['p2', 'fruits-vegetables', 'مۆز', 'موز', 'Banana', '1 kg', 2000, 2500, ''],
+    // 3) Trilingual name match -> Kurdish name matches existing 'dairy'
+    ['p3', 'شیرەمەنی و هێلکە', 'ماست', 'لبن', 'Yogurt', '1 kg', 1750, 2250, ''],
+    // 4) Missing standard category via slug alias -> auto-creates 'personal_care' from DEFAULT_15_CATEGORIES
+    ['p4', 'personal-care', 'شامپۆ', 'شامبو', 'Shampoo', '400 ml', 3500, 4500, ''],
+    // 5) Missing category present in Categories_Reference sheet -> auto-creates with trilingual labels
+    ['p5', 'pet-supplies', 'خواردنی پشیلە', 'طعام قطط', 'Cat Food', '1 kg', 4000, 5000, ''],
+    // 6) Completely custom unknown category string -> auto-creates clean custom category instead of rejecting!
+    ['p6', 'Organic Honey Bar', 'هەنگوینی کێوی', 'عسل جبلي', 'Wild Honey', '500 g', 12000, 15000, ''],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsImport, 'Products_Import');
+
+  const wsRef = XLSX.utils.aoa_to_sheet([
+    ['categoryId', 'nameKu', 'nameAr', 'nameEn', 'sortOrder', 'isActive'],
+    ['pet-supplies', 'پێداویستی ئاژەڵ', 'مستلزمات الحيوانات', 'Pet Supplies', 16, true],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsRef, 'Categories_Reference');
+
+  const bytes = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  const preview = parseExcelOrCsvProducts(bytes, 'smart-cats.xlsx', SAMPLE_CATEGORIES, []);
+
+  assert.equal(preview.skippedCount, 0);
+  assert.equal(preview.newCount, 6);
+
+  const byId = new Map(preview.rows.map((r) => [r.rawId, r.product!]));
+  assert.equal(byId.get('p1')?.categoryId, 'produce');
+  assert.equal(byId.get('p2')?.categoryId, 'produce');
+  assert.equal(byId.get('p3')?.categoryId, 'dairy');
+  assert.equal(byId.get('p4')?.categoryId, 'personal_care');
+  assert.equal(byId.get('p5')?.categoryId, 'pet-supplies');
+  assert.equal(byId.get('p6')?.categoryId, 'organic-honey-bar');
+
+  // Verify missing categories queued for auto-creation (strictly deduped & Firestore-valid)
+  assert.equal(preview.categoriesToAutoCreate.length, 3);
+  const autoIds = preview.categoriesToAutoCreate.map((c) => c.id);
+  assert.deepEqual(autoIds, ['personal_care', 'pet-supplies', 'organic-honey-bar']);
+
+  const petCat = preview.categoriesToAutoCreate.find((c) => c.id === 'pet-supplies');
+  assert.equal(petCat?.nameKu, 'پێداویستی ئاژەڵ');
+  assert.equal(petCat?.nameEn, 'Pet Supplies');
+});
+
+test('Google Drive photo share links are auto-converted to direct lh3.googleusercontent.com URLs', () => {
+  const viewLink = convertGoogleDriveImageUrl(
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing'
+  );
+  assert.equal(viewLink.wasConverted, true);
+  assert.equal(
+    viewLink.url,
+    'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz=w500'
+  );
+
+  const openLink = convertGoogleDriveImageUrl(
+    'https://drive.google.com/open?id=2ZyXwVuTsRqPoNmLkJiHgFeDcBa'
+  );
+  assert.equal(openLink.wasConverted, true);
+  assert.equal(
+    openLink.url,
+    'https://lh3.googleusercontent.com/d/2ZyXwVuTsRqPoNmLkJiHgFeDcBa=w500'
+  );
+
+  const ucLink = convertGoogleDriveImageUrl(
+    'https://drive.google.com/uc?export=view&id=3QwErTyUiOpAsDfGhJkLzXcVbNm'
+  );
+  assert.equal(ucLink.wasConverted, true);
+  assert.equal(
+    ucLink.url,
+    'https://lh3.googleusercontent.com/d/3QwErTyUiOpAsDfGhJkLzXcVbNm=w500'
+  );
+
+  const normalHttps = convertGoogleDriveImageUrl('https://cdn.example.com/milk.webp');
+  assert.equal(normalHttps.wasConverted, false);
+  assert.equal(normalHttps.url, 'https://cdn.example.com/milk.webp');
+
+  // End-to-end inside Excel sheet parsing
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['id', 'categoryId', 'nameKu', 'nameEn', 'ourPrice', 'imageUrl'],
+    [
+      'p-drive-1',
+      'dairy',
+      'شیر',
+      'Milk',
+      1500,
+      'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=drive_link',
+    ],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Products_Import');
+  const bytes = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  const preview = parseExcelOrCsvProducts(bytes, 'drive.xlsx', SAMPLE_CATEGORIES, []);
+  assert.equal(preview.convertedDriveLinksCount, 1);
+  assert.equal(
+    preview.rows[0]?.product?.imageUrl,
+    'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz=w500'
+  );
+});
+
+test('Product media fallback resolves parent category photo (never hardcoded tomato) and detects missing photos', () => {
+  const dairyItem: Pick<Product, 'categoryId' | 'imageUrl'> = {
+    categoryId: 'dairy',
+    imageUrl: '',
+  };
+  const cleaningItem: Pick<Product, 'categoryId' | 'imageUrl'> = {
+    categoryId: 'cleaning',
+    imageUrl: '   ',
+  };
+  const withPhoto: Pick<Product, 'categoryId' | 'imageUrl'> = {
+    categoryId: 'dairy',
+    imageUrl: 'https://lh3.googleusercontent.com/d/1234567890abc=w500',
+  };
+
+  assert.equal(isProductMissingPhoto(dairyItem), true);
+  assert.equal(isProductMissingPhoto(cleaningItem), true);
+  assert.equal(isProductMissingPhoto(withPhoto), false);
+
+  const dairyFallback = resolveProductFallbackPhotoUrl(dairyItem, SAMPLE_CATEGORIES);
+  const cleaningFallback = resolveProductFallbackPhotoUrl(cleaningItem, SAMPLE_CATEGORIES);
+  assert.notEqual(dairyFallback, cleaningFallback);
+  assert.equal(dairyFallback.includes('tomato'), false);
+  assert.equal(cleaningFallback.includes('tomato'), false);
+
+  const resolvedCleaningParent = resolveProductParentCategory('cleaning-detergents');
+  assert.equal(resolvedCleaningParent.id, 'cleaning');
 });
 
 test('template workbook builds valid re-importable Products_Import & Categories_Reference sheets', () => {

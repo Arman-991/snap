@@ -137,6 +137,12 @@ export interface AdminDictionary {
     importingProgress: string;
     importSuccessToast: string;
     noValidRowsError: string;
+    missingPhotoFilter: string;
+    snapRowPhoto: string;
+    photoSavedToast: string;
+    autoCreateCategoriesNote: string;
+    autoCreateCategoriesStaffNote: string;
+    driveLinksConvertedNote: string;
   };
   backup: {
     reminderTitle: string;
@@ -416,6 +422,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       importingProgress: 'Saving {done} of {total} products…',
       importSuccessToast: 'Imported {count} products ({created} new, {updated} updated).',
       noValidRowsError: 'No valid product rows found in this file.',
+      missingPhotoFilter: 'Missing Photo',
+      snapRowPhoto: 'Snap Photo',
+      photoSavedToast: 'Photo saved for {name}!',
+      autoCreateCategoriesNote: 'Will auto-create {count} missing categories',
+      autoCreateCategoriesStaffNote: '{count} missing category ID(s) detected (sign in as Owner to auto-create them)',
+      driveLinksConvertedNote: 'Auto-converted {count} Google Drive photo link(s) to direct images',
     },
     backup: {
       reminderTitle: 'Weekly Excel Backup Recommended',
@@ -693,6 +705,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       importingProgress: 'پاشەکەوتکردنی {done} لە {total} بەرهەم…',
       importSuccessToast: '{count} بەرهەم هاوردە کران ({created} نوێ، {updated} نوێکرایەوە).',
       noValidRowsError: 'هیچ ڕیزێکی دروستی بەرهەم لەم فایلەدا نەدۆزرایەوە.',
+      missingPhotoFilter: 'بێ وێنە',
+      snapRowPhoto: 'وێنەگرتن',
+      photoSavedToast: 'وێنەی {name} پاشەکەوت کرا!',
+      autoCreateCategoriesNote: '{count} پۆلی ونبوو بەخۆکارانە دروست دەکرێت',
+      autoCreateCategoriesStaffNote: '{count} پۆلی نەناسراو دۆزرایەوە (بە هەژماری خاوەن بچۆ ژوورەوە بۆ دروستکردنی خۆکار)',
+      driveLinksConvertedNote: '{count} بەستەری وێنەی Google Drive گۆڕدرا بۆ وێنەی ڕاستەوخۆ',
     },
     backup: {
       reminderTitle: 'باکاپی هەفتانەی Excel پێشنیار دەکرێت',
@@ -970,6 +988,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       importingProgress: 'جاري حفظ {done} من {total} منتج…',
       importSuccessToast: 'تم استيراد {count} منتج ({created} جديد، {updated} محدث).',
       noValidRowsError: 'لم يتم العثور على صفوف منتجات صالحة في هذا الملف.',
+      missingPhotoFilter: 'بدون صورة',
+      snapRowPhoto: 'التقاط صورة',
+      photoSavedToast: 'تم حفظ صورة {name}!',
+      autoCreateCategoriesNote: 'سيتم إنشاء {count} أقسام مفقودة تلقائياً',
+      autoCreateCategoriesStaffNote: 'تم اكتشاف {count} أقسام غير موجودة (سجّل كمالك لإنشائها تلقائياً)',
+      driveLinksConvertedNote: 'تم تحويل {count} رابط صورة من Google Drive تلقائياً',
     },
     backup: {
       reminderTitle: 'يُوصى بأخذ نسخة Excel الاحتياطية الأسبوعية',

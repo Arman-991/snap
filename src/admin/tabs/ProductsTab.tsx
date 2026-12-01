@@ -28,14 +28,21 @@ import {
   buildExcelCommitPayload,
   buildProductsExcelTemplateWorkbook,
   downloadExcelBytes,
+  normalizeExcelImageUrl,
   parseExcelOrCsvProducts,
   type ExcelImportPreview,
 } from '../../utils/excelProducts';
-import { compressImageFileToDataUrl } from '../../utils/imageCompress';
+import {
+  compressImageFileToDataUrl,
+  compressSquareProductPhoto,
+} from '../../utils/imageCompress';
+import { isProductMissingPhoto } from '../../utils/productFallbackMedia';
 import { matchesProductSearch } from '../../utils/supermarketLogic';
+import { ProductMediaImage } from '../../components/ProductMediaImage';
 import { QuickAddProductModal } from '../components/QuickAddProductModal';
 import type { AdminDictionary } from '../i18n/adminTranslations';
 import {
+  autoCreateCategoriesBatchAdmin,
   bulkCommitProductsAdmin,
   deleteProductAdmin,
   saveProductAdmin,
@@ -107,9 +114,15 @@ export function ProductsTab({
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'in' | 'out'>('all');
+  const [missingPhotoOnly, setMissingPhotoOnly] = useState(false);
 
   // Mobile-First Quick Add Modal
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+
+  // One-tap row mobile camera upload state
+  const rowCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const rowCameraTargetRef = useRef<Product | null>(null);
+  const [uploadingRowPhotoId, setUploadingRowPhotoId] = useState<string | null>(null);
 
   // Add/Edit Product Modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -135,20 +148,68 @@ export function ProductsTab({
   );
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
+  const missingPhotoCount = useMemo(
+    () => products.filter((p) => isProductMissingPhoto(p)).length,
+    [products]
+  );
+
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (categoryFilter !== 'all' && p.categoryId !== categoryFilter) return false;
       if (stockFilter === 'in' && !isProductInStock(p)) return false;
       if (stockFilter === 'out' && isProductInStock(p)) return false;
+      if (missingPhotoOnly && !isProductMissingPhoto(p)) return false;
       if (search.trim() && !matchesProductSearch(p, search)) return false;
       return true;
     });
-  }, [categoryFilter, products, search, stockFilter]);
+  }, [categoryFilter, missingPhotoOnly, products, search, stockFilter]);
 
   const activeCategoryObj = useMemo(
     () => categories.find((c) => c.id === editingProduct?.categoryId) ?? null,
     [categories, editingProduct?.categoryId]
   );
+
+  const handleTriggerRowCamera = (product: Product) => {
+    if (uploadingRowPhotoId) return;
+    rowCameraTargetRef.current = product;
+    if (rowCameraInputRef.current) {
+      rowCameraInputRef.current.value = '';
+      rowCameraInputRef.current.click();
+    }
+  };
+
+  const handleRowCameraFileChange = async (file: File | null) => {
+    const target = rowCameraTargetRef.current;
+    rowCameraTargetRef.current = null;
+    if (!file || !target) return;
+
+    setUploadingRowPhotoId(target.id);
+    try {
+      const { dataUrl } = await compressSquareProductPhoto(file);
+      await saveProductAdmin(
+        actor,
+        {
+          ...target,
+          imageUrl: dataUrl,
+        },
+        false
+      );
+      setStatusNotice(
+        t.products.photoSavedToast.replace(
+          '{name}',
+          getNameByLang(target, language) || target.nameEn || target.id
+        )
+      );
+      await onRefresh();
+    } catch (err) {
+      setStatusNotice(
+        err instanceof Error ? err.message : 'Failed to compress or save product photo.'
+      );
+    } finally {
+      setUploadingRowPhotoId(null);
+      if (rowCameraInputRef.current) rowCameraInputRef.current.value = '';
+    }
+  };
 
   const handleImageFileChange = async (file: File | null) => {
     if (!file || !editingProduct) return;
@@ -180,7 +241,11 @@ export function ProductsTab({
     setSavingForm(true);
     setFormError(null);
     try {
-      await saveProductAdmin(actor, editingProduct, isCreating);
+      const normalizedProduct: Product = {
+        ...editingProduct,
+        imageUrl: normalizeExcelImageUrl(editingProduct.imageUrl),
+      };
+      await saveProductAdmin(actor, normalizedProduct, isCreating);
       setEditingProduct(null);
       setStatusNotice(t.common.saved);
       await onRefresh();
@@ -278,6 +343,19 @@ export function ProductsTab({
     setCommittingImport(true);
     setImportProgress({ done: 0, total: payload.length });
     try {
+      // Auto-create any missing categories in Firestore first (Owner role)
+      let createdCategoriesCount = 0;
+      if (
+        excelPreview.categoriesToAutoCreate.length > 0 &&
+        actor.role === 'owner'
+      ) {
+        createdCategoriesCount = await autoCreateCategoriesBatchAdmin(
+          actor,
+          excelPreview.categoriesToAutoCreate,
+          categories
+        );
+      }
+
       const count = await bulkCommitProductsAdmin(
         actor,
         payload,
@@ -287,11 +365,14 @@ export function ProductsTab({
           onProgress: (done, total) => setImportProgress({ done, total }),
         }
       );
+      const baseToast = t.products.importSuccessToast
+        .replace('{count}', String(count))
+        .replace('{created}', String(excelPreview.newCount))
+        .replace('{updated}', String(excelPreview.updateCount));
       setStatusNotice(
-        t.products.importSuccessToast
-          .replace('{count}', String(count))
-          .replace('{created}', String(excelPreview.newCount))
-          .replace('{updated}', String(excelPreview.updateCount))
+        createdCategoriesCount > 0
+          ? `${baseToast} (+${createdCategoriesCount} categories)`
+          : baseToast
       );
       setExcelPreview(null);
       setImportProgress(null);
@@ -460,44 +541,86 @@ export function ProductsTab({
         </div>
       </div>
 
-      {/* Filters Row */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        <div className="relative md:col-span-2">
-          <Search
-            className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B756D]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.common.search}
-            className="min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white ps-10 pe-4 text-sm text-[#141A15]"
-          />
+      {/* Filters Row + Quick "Missing Photo" Chip */}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="relative md:col-span-2">
+            <Search
+              className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B756D]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.common.search}
+              className="min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white ps-10 pe-4 text-sm text-[#141A15]"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="min-h-[48px] rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15]"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {getNameByLang(c, language)}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={stockFilter}
+            onChange={(e) => setStockFilter(e.target.value as 'all' | 'in' | 'out')}
+            className="min-h-[48px] rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15]"
+          >
+            <option value="all">All Stock States</option>
+            <option value="in">{t.common.available}</option>
+            <option value="out">{t.common.outOfStock}</option>
+          </select>
         </div>
 
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="min-h-[48px] rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15]"
-        >
-          <option value="all">All Categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {getNameByLang(c, language)}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="admin-filter-missing-photo"
+            aria-pressed={missingPhotoOnly}
+            onClick={() => setMissingPhotoOnly((prev) => !prev)}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 text-xs font-bold transition-colors active:scale-95 ${
+              missingPhotoOnly
+                ? 'border-[#15663C] bg-[#15663C] text-white shadow-xs'
+                : missingPhotoCount > 0
+                  ? 'border-[#F5C27B] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
+                  : 'border-[#D4DAD2] bg-white text-[#566058] hover:bg-[#F5F7F4]'
+            }`}
+          >
+            <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{t.products.missingPhotoFilter}</span>
+            <span
+              className={`rounded-md px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                missingPhotoOnly
+                  ? 'bg-white/20 text-white'
+                  : missingPhotoCount > 0
+                    ? 'bg-[#FDE68A] text-[#78350F]'
+                    : 'bg-[#EEF1ED] text-[#566058]'
+              }`}
+            >
+              {missingPhotoCount}
+            </span>
+          </button>
+        </div>
 
-        <select
-          value={stockFilter}
-          onChange={(e) => setStockFilter(e.target.value as 'all' | 'in' | 'out')}
-          className="min-h-[48px] rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15]"
-        >
-          <option value="all">All Stock States</option>
-          <option value="in">{t.common.available}</option>
-          <option value="out">{t.common.outOfStock}</option>
-        </select>
+        {/* Hidden shared camera input for one-tap row photo capture */}
+        <input
+          ref={rowCameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => void handleRowCameraFileChange(e.target.files?.[0] ?? null)}
+        />
       </div>
 
       {/* Bulk Price Adjustment Toolbar */}
@@ -574,22 +697,26 @@ export function ProductsTab({
               {filteredProducts.map((p) => {
                 const stock = isProductInStock(p);
                 const overMarket = p.marketPrice > 0 && p.ourPrice > p.marketPrice;
+                const missingPhoto = isProductMissingPhoto(p);
+                const isUploadingPhoto = uploadingRowPhotoId === p.id;
                 return (
                   <tr key={p.id} className="hover:bg-[#FAFBF9]">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={p.imageUrl || '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg'}
-                          alt={getNameByLang(p, language)}
-                          loading="lazy"
-                          onError={(e) => {
-                            const fallback = '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
-                            if (!e.currentTarget.src.endsWith(fallback)) {
-                              e.currentTarget.src = fallback;
-                            }
-                          }}
-                          className="h-10 w-10 shrink-0 rounded-lg bg-[#F3F5F2] object-cover"
-                        />
+                        <div className="relative h-11 w-11 shrink-0">
+                          <ProductMediaImage
+                            product={p}
+                            categories={categories}
+                            alt={getNameByLang(p, language)}
+                            className="relative h-11 w-11 overflow-hidden rounded-lg border border-[#E5E7E4] bg-[#F3F5F2]"
+                          />
+                          {missingPhoto && (
+                            <span
+                              title={t.products.missingPhotoFilter}
+                              className="absolute -end-1 -top-1 z-10 h-3 w-3 rounded-full border-2 border-white bg-[#F59E0B]"
+                            />
+                          )}
+                        </div>
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-[#141A15]">
                             {getNameByLang(p, language)}
@@ -632,6 +759,25 @@ export function ProductsTab({
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          data-testid={`admin-row-camera-${p.id}`}
+                          disabled={Boolean(uploadingRowPhotoId)}
+                          onClick={() => handleTriggerRowCamera(p)}
+                          title={t.products.snapRowPhoto}
+                          aria-label={`${t.products.snapRowPhoto} ${p.nameEn}`}
+                          className={`flex h-12 w-12 items-center justify-center rounded-xl transition-transform duration-100 active:scale-95 disabled:opacity-50 ${
+                            missingPhoto
+                              ? 'border border-[#15663C] bg-[#EFF6F2] text-[#15663C] hover:bg-[#DCFCE7]'
+                              : 'text-[#4E5750] hover:bg-[#ECEFEA]'
+                          }`}
+                        >
+                          {isUploadingPhoto ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Camera className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -1046,6 +1192,15 @@ export function ProductsTab({
                         imageUrl: e.target.value,
                       })
                     }
+                    onBlur={(e) => {
+                      const converted = normalizeExcelImageUrl(e.target.value);
+                      if (converted !== editingProduct.imageUrl) {
+                        setEditingProduct({
+                          ...editingProduct,
+                          imageUrl: converted,
+                        });
+                      }
+                    }}
                     placeholder={t.common.imageUrlPlaceholder}
                     className="min-h-[48px] flex-1 rounded-xl border border-[#D4DAD2] px-3.5 text-xs"
                   />
@@ -1062,20 +1217,15 @@ export function ProductsTab({
                     />
                   </label>
                 </div>
-                {editingProduct.imageUrl && (
-                  <img
-                    src={editingProduct.imageUrl}
-                    alt="Preview"
-                    loading="lazy"
-                    onError={(e) => {
-                      const fallback = '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
-                      if (!e.currentTarget.src.endsWith(fallback)) {
-                        e.currentTarget.src = fallback;
-                      }
-                    }}
-                    className="h-24 w-24 rounded-xl border border-[#E5E7E4] object-cover"
-                  />
-                )}
+                <ProductMediaImage
+                  product={{
+                    categoryId: editingProduct.categoryId,
+                    imageUrl: normalizeExcelImageUrl(editingProduct.imageUrl),
+                  }}
+                  categories={categories}
+                  alt="Preview"
+                  className="relative h-24 w-24 overflow-hidden rounded-xl border border-[#E5E7E4] bg-[#F5F7F5]"
+                />
               </div>
 
               {/* Stock & Visibility Flags */}
@@ -1185,6 +1335,42 @@ export function ProductsTab({
                 {t.products.skippedRows}: {excelPreview.skippedCount}
               </span>
             </div>
+
+            {/* Auto-Create Missing Categories Banner */}
+            {excelPreview.categoriesToAutoCreate.length > 0 && (
+              <div
+                data-testid="excel-auto-create-cats-note"
+                className="mt-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 text-xs text-[#1E3A8A]"
+              >
+                <p className="font-bold">
+                  {(actor.role === 'owner'
+                    ? t.products.autoCreateCategoriesNote
+                    : t.products.autoCreateCategoriesStaffNote
+                  ).replace(
+                    '{count}',
+                    String(excelPreview.categoriesToAutoCreate.length)
+                  )}
+                </p>
+                <p className="mt-1 text-[11px] text-[#1D4ED8]">
+                  {excelPreview.categoriesToAutoCreate
+                    .map((c) => `${getNameByLang(c, language)} (${c.id})`)
+                    .join(' · ')}
+                </p>
+              </div>
+            )}
+
+            {/* Google Drive Photo Link Auto-Conversion Notice */}
+            {excelPreview.convertedDriveLinksCount > 0 && (
+              <div
+                data-testid="excel-drive-links-note"
+                className="mt-3 rounded-xl border border-[#CBE7D5] bg-[#F2FBF5] px-3.5 py-2.5 text-xs font-semibold text-[#115532]"
+              >
+                {t.products.driveLinksConvertedNote.replace(
+                  '{count}',
+                  String(excelPreview.convertedDriveLinksCount)
+                )}
+              </div>
+            )}
 
             {/* Keep Existing Photos Protection Checkbox (checked by default) */}
             <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-[#CBE7D5] bg-[#F2FBF5] p-3.5">

@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../../i18n/format';
 import type { Category, Language, Product } from '../../types/grocery';
-import { computeQuickAddSavings, parseExcelPrice } from '../../utils/excelProducts';
+import {
+  computeQuickAddSavings,
+  normalizeExcelImageUrl,
+  parseExcelPrice,
+} from '../../utils/excelProducts';
 import { compressSquareProductPhoto } from '../../utils/imageCompress';
 import { normalizeDigits } from '../../utils/supermarketLogic';
 import type { AdminDictionary } from '../i18n/adminTranslations';
@@ -174,7 +178,7 @@ export function QuickAddProductModal({
       marketPrice: safeMarketPrice,
       marketPriceNote: '',
       marketPriceUpdatedAt: new Date().toISOString().slice(0, 10),
-      imageUrl: imageUrl.trim().slice(0, 90000),
+      imageUrl: normalizeExcelImageUrl(imageUrl).slice(0, 90000),
       section: showInDeals
         ? 'deals'
         : isNew
@@ -366,7 +370,7 @@ export function QuickAddProductModal({
                 dir="ltr"
                 value={imageUrl.startsWith('data:') ? '' : imageUrl}
                 onChange={(e) => {
-                  setImageUrl(e.target.value);
+                  setImageUrl(normalizeExcelImageUrl(e.target.value));
                   setCompressedKb(null);
                 }}
                 placeholder="https://..."

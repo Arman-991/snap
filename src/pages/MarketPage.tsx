@@ -209,6 +209,7 @@ export function MarketPage({
               <ProductCard
                 key={product.id}
                 product={product}
+                categories={categories}
                 quantity={getQuantity(product.id)}
                 language={language}
                 t={t}

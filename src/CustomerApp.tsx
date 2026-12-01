@@ -839,6 +839,7 @@ function CustomerAppShell({
           <QuickShoppingListPage
             t={t}
             language={language}
+            categories={catalog.categories}
             allProducts={catalog.allActiveProducts}
             getQuantity={cart.getQuantity}
             onBack={() => setActiveView(quickListReturnView)}
@@ -914,6 +915,7 @@ function CustomerAppShell({
         isOpen={isCartOpen}
         t={t}
         language={language}
+        categories={catalog.categories}
         settings={catalog.settings}
         profile={authProfile.profile}
         isOnline={isOnline}
@@ -957,6 +959,7 @@ function CustomerAppShell({
 
       <ProductDetailModal
         product={selectedProduct}
+        categories={catalog.categories}
         quantity={selectedProduct ? cart.getQuantity(selectedProduct.id) : 0}
         language={language}
         t={t}

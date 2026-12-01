@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { Language, Product } from '../types/grocery';
+import type { Category, Language, Product } from '../types/grocery';
 import { isProductInStock } from '../utils/adminLogic';
 import { triggerSyncedBasketBounce } from '../utils/flyToBasket';
+import { ProductMediaImage } from './ProductMediaImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  categories?: Category[];
   quantity: number;
   language: Language;
   t: TranslationDictionary;
@@ -16,10 +18,9 @@ interface ProductDetailModalProps {
   onDecrement: (product: Product) => void;
 }
 
-const FALLBACK_IMAGE = '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
-
 export function ProductDetailModal({
   product,
+  categories,
   quantity,
   language,
   t,
@@ -27,12 +28,6 @@ export function ProductDetailModal({
   onIncrement,
   onDecrement,
 }: ProductDetailModalProps) {
-  const [imgSrc, setImgSrc] = useState(product?.imageUrl || FALLBACK_IMAGE);
-
-  useEffect(() => {
-    setImgSrc(product?.imageUrl || FALLBACK_IMAGE);
-  }, [product]);
-
   useEffect(() => {
     if (!product) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -61,19 +56,19 @@ export function ProductDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative aspect-[16/10] w-full bg-[#F3F5F2]">
-          <img
-            src={imgSrc}
+          <ProductMediaImage
+            product={product}
+            categories={categories}
             alt={name}
-            onError={() => {
-              if (imgSrc !== FALLBACK_IMAGE) setImgSrc(FALLBACK_IMAGE);
-            }}
-            className="h-full w-full object-cover object-center"
+            loading="eager"
+            className="relative h-full w-full overflow-hidden bg-[#F3F5F2]"
+            imgClassName="h-full w-full object-cover object-center"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label={t.product.closeDetails}
-            className="absolute end-3 top-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white/95 text-[#141A15] shadow-sm hover:bg-white"
+            className="absolute end-3 top-3 z-10 flex h-12 w-12 items-center justify-center rounded-xl bg-white/95 text-[#141A15] shadow-sm hover:bg-white"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>

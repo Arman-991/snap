@@ -8,10 +8,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ProductMediaImage } from '../components/ProductMediaImage';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { Language, Product } from '../types/grocery';
+import type { Category, Language, Product } from '../types/grocery';
 import { triggerFlyToBasket } from '../utils/flyToBasket';
+import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
 import {
   ERBIL_QUICK_STAPLES,
   isQuickListItemFulfilledByCart,
@@ -21,8 +23,6 @@ import {
 } from '../utils/supermarketLogic';
 
 const QUICK_LIST_STORAGE_KEY = 'bazar_fresh_quick_list_v1';
-const FALLBACK_PRODUCT_IMAGE =
-  '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
 
 interface QuickListEntry {
   id: string;
@@ -70,6 +70,7 @@ function getStapleLabel(staple: QuickStaplePreset, lang: Language): string {
 
 interface QuickListProductMiniCardProps {
   product: Product;
+  categories?: Category[];
   quantity: number;
   language: Language;
   t: TranslationDictionary;
@@ -80,22 +81,23 @@ interface QuickListProductMiniCardProps {
 
 function QuickListProductMiniCard({
   product,
+  categories,
   quantity,
   language,
   t,
   onIncrement,
   onOpenDetail,
 }: QuickListProductMiniCardProps) {
-  const [imgSrc, setImgSrc] = useState(
-    product.imageUrl || FALLBACK_PRODUCT_IMAGE
-  );
   const [popTick, setPopTick] = useState(0);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const mediaBoxRef = useRef<HTMLDivElement | null>(null);
   const prevQtyRef = useRef(quantity);
 
-  useEffect(() => {
-    setImgSrc(product.imageUrl || FALLBACK_PRODUCT_IMAGE);
-  }, [product.imageUrl]);
+  const flyImageUrl = useMemo(
+    () =>
+      product.imageUrl?.trim() ||
+      resolveProductFallbackPhotoUrl(product, categories),
+    [categories, product]
+  );
 
   useEffect(() => {
     if (quantity > prevQtyRef.current) {
@@ -109,8 +111,8 @@ function QuickListProductMiniCard({
   const handleAddTap = (event: MouseEvent<HTMLButtonElement>) => {
     onIncrement(product);
     triggerFlyToBasket({
-      sourceEl: imgRef.current ?? event.currentTarget,
-      imageUrl: imgSrc,
+      sourceEl: mediaBoxRef.current ?? event.currentTarget,
+      imageUrl: flyImageUrl,
     });
   };
 
@@ -128,18 +130,16 @@ function QuickListProductMiniCard({
         onClick={() => onOpenDetail(product)}
         className="flex flex-1 flex-col text-start"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#F8FAFC]">
-          <img
-            ref={imgRef}
-            src={imgSrc}
+        <div
+          ref={mediaBoxRef}
+          className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#F8FAFC]"
+        >
+          <ProductMediaImage
+            product={product}
+            categories={categories}
             alt={name}
-            loading="lazy"
-            onError={() => {
-              if (imgSrc !== FALLBACK_PRODUCT_IMAGE) {
-                setImgSrc(FALLBACK_PRODUCT_IMAGE);
-              }
-            }}
-            className="h-full w-full object-cover object-center"
+            className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
+            imgClassName="h-full w-full object-cover object-center"
           />
 
           {quantity > 0 && (
@@ -187,6 +187,7 @@ function QuickListProductMiniCard({
 interface QuickShoppingListPageProps {
   t: TranslationDictionary;
   language: Language;
+  categories?: Category[];
   allProducts: Product[];
   getQuantity: (productId: string) => number;
   onBack: () => void;
@@ -198,6 +199,7 @@ interface QuickShoppingListPageProps {
 export function QuickShoppingListPage({
   t,
   language,
+  categories,
   allProducts,
   getQuantity,
   onBack,
@@ -459,6 +461,7 @@ export function QuickShoppingListPage({
                     <QuickListProductMiniCard
                       key={product.id}
                       product={product}
+                      categories={categories}
                       quantity={getQuantity(product.id)}
                       language={language}
                       t={t}

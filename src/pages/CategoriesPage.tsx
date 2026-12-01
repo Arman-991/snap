@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { CategoryPhotoGrid } from '../components/CategoryPhotoGrid';
+import { ProductMediaImage } from '../components/ProductMediaImage';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { Category, Language, Product } from '../types/grocery';
@@ -16,10 +17,8 @@ import {
   matchesProductSectionFlag,
 } from '../utils/adminLogic';
 import { triggerFlyToBasket } from '../utils/flyToBasket';
+import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
 import { matchesProductSearch } from '../utils/supermarketLogic';
-
-const FALLBACK_PRODUCT_IMAGE =
-  '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
 
 interface CategoriesPageProps {
   t: TranslationDictionary;
@@ -38,6 +37,7 @@ interface CategoriesPageProps {
 
 interface CompactCategoryProductCardProps {
   product: Product;
+  categories: Category[];
   quantity: number;
   language: Language;
   t: TranslationDictionary;
@@ -48,22 +48,23 @@ interface CompactCategoryProductCardProps {
 
 function CompactCategoryProductCard({
   product,
+  categories,
   quantity,
   language,
   t,
   onIncrement,
   onOpenDetail,
 }: CompactCategoryProductCardProps) {
-  const [imgSrc, setImgSrc] = useState(
-    product.imageUrl || FALLBACK_PRODUCT_IMAGE
-  );
   const [popTick, setPopTick] = useState(0);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const mediaBoxRef = useRef<HTMLDivElement | null>(null);
   const prevQtyRef = useRef(quantity);
 
-  useEffect(() => {
-    setImgSrc(product.imageUrl || FALLBACK_PRODUCT_IMAGE);
-  }, [product.imageUrl]);
+  const flyImageUrl = useMemo(
+    () =>
+      product.imageUrl?.trim() ||
+      resolveProductFallbackPhotoUrl(product, categories),
+    [categories, product]
+  );
 
   useEffect(() => {
     if (quantity > prevQtyRef.current) {
@@ -80,8 +81,8 @@ function CompactCategoryProductCard({
   const handleAddTap = (event: MouseEvent<HTMLButtonElement>) => {
     onIncrement(product);
     triggerFlyToBasket({
-      sourceEl: imgRef.current ?? event.currentTarget,
-      imageUrl: imgSrc,
+      sourceEl: mediaBoxRef.current ?? event.currentTarget,
+      imageUrl: flyImageUrl,
     });
   };
 
@@ -97,28 +98,26 @@ function CompactCategoryProductCard({
         onClick={() => onOpenDetail(product)}
         className="flex flex-1 flex-col text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#16A34A]"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F8FAFC]">
-          <img
-            ref={imgRef}
-            src={imgSrc}
+        <div
+          ref={mediaBoxRef}
+          className="relative aspect-[4/3] w-full overflow-hidden bg-[#F8FAFC]"
+        >
+          <ProductMediaImage
+            product={product}
+            categories={categories}
             alt={name}
-            loading="lazy"
-            onError={() => {
-              if (imgSrc !== FALLBACK_PRODUCT_IMAGE) {
-                setImgSrc(FALLBACK_PRODUCT_IMAGE);
-              }
-            }}
-            className={`h-full w-full object-cover object-center ${
+            className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
+            imgClassName={`h-full w-full object-cover object-center ${
               !inStock ? 'grayscale-[50%]' : ''
             }`}
           />
           {!inStock ? (
-            <span className="absolute start-2 top-2 rounded-md bg-[#B42318] px-2 py-0.5 text-[10px] font-bold text-white">
+            <span className="absolute start-2 top-2 z-10 rounded-md bg-[#B42318] px-2 py-0.5 text-[10px] font-bold text-white">
               {t.product.outOfStock}
             </span>
           ) : (
             isDeal && (
-              <span className="absolute start-2 top-2 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {t.storefront.sections.deals}
               </span>
             )
@@ -378,6 +377,7 @@ export function CategoriesPage({
                 <CompactCategoryProductCard
                   key={product.id}
                   product={product}
+                  categories={categories}
                   quantity={getQuantity(product.id)}
                   language={language}
                   t={t}

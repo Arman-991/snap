@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { Language, Product } from '../types/grocery';
+import type { Category, Language, Product } from '../types/grocery';
 import {
   isProductInStock,
   matchesProductSectionFlag,
 } from '../utils/adminLogic';
 import { triggerFlyToBasket } from '../utils/flyToBasket';
+import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
+import { ProductMediaImage } from './ProductMediaImage';
 
 interface ProductCardProps {
   product: Product;
+  categories?: Category[];
   quantity: number;
   language: Language;
   t: TranslationDictionary;
@@ -19,25 +22,25 @@ interface ProductCardProps {
   onOpenDetail: (product: Product) => void;
 }
 
-const FALLBACK_IMAGE =
-  '/src/assets/images/prod_vine_tomatoes_1795087970471.jpg';
-
 export function ProductCard({
   product,
+  categories,
   quantity,
   language,
   t,
   onIncrement,
   onOpenDetail,
 }: ProductCardProps) {
-  const [imgSrc, setImgSrc] = useState(product.imageUrl || FALLBACK_IMAGE);
   const [popTick, setPopTick] = useState(0);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const mediaBoxRef = useRef<HTMLDivElement | null>(null);
   const prevQtyRef = useRef(quantity);
 
-  useEffect(() => {
-    setImgSrc(product.imageUrl || FALLBACK_IMAGE);
-  }, [product.imageUrl]);
+  const flyImageUrl = useMemo(
+    () =>
+      product.imageUrl?.trim() ||
+      resolveProductFallbackPhotoUrl(product, categories),
+    [categories, product]
+  );
 
   useEffect(() => {
     if (quantity > prevQtyRef.current) {
@@ -54,8 +57,8 @@ export function ProductCard({
   const handleAddTap = (event: MouseEvent<HTMLButtonElement>) => {
     onIncrement(product);
     triggerFlyToBasket({
-      sourceEl: imgRef.current ?? event.currentTarget,
-      imageUrl: imgSrc,
+      sourceEl: mediaBoxRef.current ?? event.currentTarget,
+      imageUrl: flyImageUrl,
     });
   };
 
@@ -72,27 +75,26 @@ export function ProductCard({
         onClick={() => onOpenDetail(product)}
         className="group flex flex-1 flex-col text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-600"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-50">
-          <img
-            ref={imgRef}
-            src={imgSrc}
+        <div
+          ref={mediaBoxRef}
+          className="relative aspect-[4/3] w-full overflow-hidden bg-gray-50"
+        >
+          <ProductMediaImage
+            product={product}
+            categories={categories}
             alt={name}
-            loading="lazy"
-            decoding="async"
-            onError={() => {
-              if (imgSrc !== FALLBACK_IMAGE) setImgSrc(FALLBACK_IMAGE);
-            }}
-            className={`h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03] ${
+            className="relative h-full w-full overflow-hidden bg-gray-50"
+            imgClassName={`h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03] ${
               !inStock ? 'grayscale-[45%]' : ''
             }`}
           />
           {!inStock ? (
-            <span className="absolute start-2 top-2 rounded-md bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            <span className="absolute start-2 top-2 z-10 rounded-md bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
               {t.product.outOfStock}
             </span>
           ) : (
             isDeal && (
-              <span className="absolute start-2 top-2 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {t.storefront.sections.deals}
               </span>
             )

@@ -673,6 +673,52 @@ export async function seedMissingDefaultCategoriesAdmin(
   }
 }
 
+/**
+ * Auto-creates missing categories detected during an Excel (.xlsx) product import.
+ * Strictly Owner-only (matching firestore.rules for categories writes).
+ */
+export async function autoCreateCategoriesBatchAdmin(
+  actor: AdminActor,
+  categoriesToCreate: Category[],
+  existingCategories: Category[]
+): Promise<number> {
+  if (actor.role !== 'owner' || categoriesToCreate.length === 0) return 0;
+
+  const existingIds = new Set(existingCategories.map((c) => c.id));
+  const pending = categoriesToCreate.filter((cat) => cat.id && !existingIds.has(cat.id));
+  if (pending.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    const maxSort = existingCategories.reduce(
+      (max, cat) => Math.max(max, Number(cat.sortOrder) || 0),
+      0
+    );
+    pending.forEach((cat, idx) => {
+      const sortOrder =
+        cat.sortOrder > 0 && cat.sortOrder <= 1000
+          ? cat.sortOrder
+          : Math.min(1000, maxSort + idx + 1);
+      batch.set(
+        doc(db, 'categories', cat.id),
+        buildCategoryPayload(cat, sortOrder)
+      );
+    });
+    await batch.commit();
+    await logAdminAction(
+      actor,
+      'AUTO_CREATE_CATEGORIES_EXCEL',
+      'categories',
+      `excel_${pending.length}`,
+      `Auto-created ${pending.length} missing categories during Excel import`,
+      { addedIds: pending.map((c) => c.id) }
+    );
+    return pending.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'categories');
+  }
+}
+
 // --- Banners (Owner only) ---
 
 export async function fetchAllBannersAdmin(): Promise<Banner[]> {
