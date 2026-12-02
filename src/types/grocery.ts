@@ -170,6 +170,7 @@ export interface UserProfile {
   gps: GpsCoordinates | null;
   language: Language;
   cart: CartItem[];
+  favoriteIds?: string[];
   onesignalExternalId?: string;
   onesignalSubscriptionId?: string | null;
   pushPlatform?: string;

@@ -331,6 +331,10 @@
         "cart": {
           "type": "array"
         },
+        "favoriteIds": {
+          "type": "array",
+          "description": "Saved favorite product IDs (bounded to max 200 entries)."
+        },
         "onesignalExternalId": {
           "type": "string",
           "maxLength": 128

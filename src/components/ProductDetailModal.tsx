@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Minus, Plus, X } from 'lucide-react';
+import { Heart, Minus, Plus, X } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { Category, Language, Product } from '../types/grocery';
@@ -13,6 +13,8 @@ interface ProductDetailModalProps {
   quantity: number;
   language: Language;
   t: TranslationDictionary;
+  isFavorite?: boolean;
+  onToggleFavorite?: (productId: string) => void;
   onClose: () => void;
   onIncrement: (product: Product) => void;
   onDecrement: (product: Product) => void;
@@ -24,6 +26,8 @@ export function ProductDetailModal({
   quantity,
   language,
   t,
+  isFavorite = false,
+  onToggleFavorite,
   onClose,
   onIncrement,
   onDecrement,
@@ -64,6 +68,27 @@ export function ProductDetailModal({
             className="relative h-full w-full overflow-hidden bg-[#F3F5F2]"
             imgClassName="h-full w-full object-cover object-center"
           />
+          {onToggleFavorite && (
+            <button
+              type="button"
+              data-testid={`modal-fav-${product.id}`}
+              aria-pressed={isFavorite}
+              aria-label={
+                isFavorite ? t.product.removeFavorite : t.product.addFavorite
+              }
+              onClick={() => onToggleFavorite(product.id)}
+              className={`absolute start-3 top-3 z-10 flex h-12 w-12 items-center justify-center rounded-xl shadow-sm transition-transform duration-100 active:scale-95 ${
+                isFavorite
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-white/95 text-[#141A15] hover:bg-white hover:text-rose-500'
+              }`}
+            >
+              <Heart
+                className={`h-5 w-5 ${isFavorite ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

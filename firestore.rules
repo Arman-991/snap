@@ -217,7 +217,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'fullName', 'phoneDisplay', 'phoneNormalized', 'addressText',
-          'buildingNotes', 'gps', 'language', 'cart',
+          'buildingNotes', 'gps', 'language', 'cart', 'favoriteIds',
           'onesignalExternalId', 'onesignalSubscriptionId', 'pushPlatform',
           'createdAt', 'updatedAt'
         ]) &&
@@ -235,6 +235,11 @@ service cloud.firestore {
           data.cart[0].keys().hasOnly(['productId', 'quantity']) &&
           data.cart[0].productId is string && data.cart[0].productId.size() <= 80 &&
           data.cart[0].quantity is number && data.cart[0].quantity >= 1 && data.cart[0].quantity <= 50
+        )) &&
+        (!('favoriteIds' in data) || (
+          data.favoriteIds is list &&
+          data.favoriteIds.size() <= 200 &&
+          (data.favoriteIds.size() == 0 || (data.favoriteIds[0] is string && data.favoriteIds[0].size() <= 80))
         )) &&
         (!('onesignalExternalId' in data) || (data.onesignalExternalId is string && data.onesignalExternalId.size() <= 128)) &&
         (!('onesignalSubscriptionId' in data) || (data.onesignalSubscriptionId == null || (data.onesignalSubscriptionId is string && data.onesignalSubscriptionId.size() <= 128))) &&
@@ -448,7 +453,7 @@ service cloud.firestore {
             isUserSelf(uid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'phoneDisplay', 'phoneNormalized', 'addressText',
-              'buildingNotes', 'gps', 'language', 'cart',
+              'buildingNotes', 'gps', 'language', 'cart', 'favoriteIds',
               'onesignalExternalId', 'onesignalSubscriptionId', 'pushPlatform',
               'updatedAt'
             ])

@@ -1,4 +1,4 @@
-import { ChevronRight, ClipboardCheck, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ClipboardCheck, Search, X } from 'lucide-react';
 import { getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type {
@@ -7,7 +7,7 @@ import type {
   Language,
   ProductSection,
 } from '../types/grocery';
-import { CategoryPhotoGrid } from './CategoryPhotoGrid';
+import { CategoryHorizontalSlider } from './CategoryHorizontalSlider';
 
 interface CatalogToolbarProps {
   t: TranslationDictionary;
@@ -21,6 +21,7 @@ interface CatalogToolbarProps {
   selectedSection: 'all' | ProductSection;
   searchQuery: string;
   visibleCount: number;
+  isForYouMode?: boolean;
   onSearchChange: (value: string) => void;
   onSelectCategory: (categoryId: string) => void;
   onSelectSubcategory: (subcategoryId: string) => void;
@@ -48,6 +49,7 @@ export function CatalogToolbar({
   selectedSection,
   searchQuery,
   visibleCount,
+  isForYouMode = false,
   onSearchChange,
   onSelectCategory,
   onSelectSubcategory,
@@ -68,9 +70,9 @@ export function CatalogToolbar({
   return (
     <section
       aria-label="Catalog search and filters"
-      className="space-y-3 border-b border-gray-200/80 pb-4"
+      className="space-y-3 border-b border-gray-200/80 pb-3.5"
     >
-      {/* Row 1: 100% Full-Width Search Input (Language moved cleanly to sticky Header) */}
+      {/* Row 1: 100% Full-Width Search Input */}
       <div className="relative w-full">
         <Search
           className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
@@ -143,108 +145,98 @@ export function CatalogToolbar({
         })}
       </div>
 
-      {/* Row 4: Shop by Categories Visual Full-Photo Grid */}
+      {/* Row 4: Horizontal Peeking Category Slider (~2.5 Cards Visible) with For You First Tile */}
       {categories.length > 0 && (
-        <div
-          data-testid="home-shop-by-categories"
-          className="space-y-2.5 pt-1"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="truncate font-display text-base font-extrabold text-[#141A15]">
-                {t.categoriesPage.shopByCategoriesTitle}
-              </h2>
-
-              {selectedCategoryId !== 'all' && (
-                <button
-                  type="button"
-                  data-testid="home-show-all-items-btn"
-                  onClick={() => onSelectCategory('all')}
-                  className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-green-50 px-2.5 text-[11px] font-bold text-green-700 ring-1 ring-inset ring-green-600/30 transition-transform duration-100 hover:bg-green-100 active:scale-95"
-                >
-                  <span>{t.categoriesPage.showAllItems}</span>
-                  <X className="h-3 w-3 shrink-0" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            {onOpenCategoriesGrid && (
-              <button
-                type="button"
-                data-testid="home-all-categories-shortcut"
-                onClick={onOpenCategoriesGrid}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-0.5 rounded-full border border-green-600 bg-white px-3 text-xs font-bold text-green-700 transition-transform duration-100 hover:bg-green-50 active:scale-95 whitespace-nowrap"
-              >
-                <span>{t.categoriesPage.allCategoriesShortcut}</span>
-                <ChevronRight
-                  className="h-3.5 w-3.5 shrink-0 rtl:rotate-180"
-                  aria-hidden="true"
-                />
-              </button>
-            )}
-          </div>
-
-          <CategoryPhotoGrid
-            categories={categories}
-            language={language}
-            selectedCategoryId={
-              selectedCategoryId !== 'all' ? selectedCategoryId : null
-            }
-            lowBandwidthMode={lowBandwidthMode}
-            onSelectCategory={(categoryId) =>
-              onSelectCategory(
-                selectedCategoryId === categoryId ? 'all' : categoryId
-              )
-            }
-            testId="home-category-photo-grid"
-            testIdPrefix="home-category-card"
-          />
-        </div>
+        <CategoryHorizontalSlider
+          categories={categories}
+          language={language}
+          t={t}
+          selectedCategoryId={selectedCategoryId}
+          lowBandwidthMode={lowBandwidthMode}
+          onSelectCategory={onSelectCategory}
+          onOpenCategoriesGrid={onOpenCategoriesGrid}
+        />
       )}
 
-      {/* Row 5: Subcategory Chips (visible when active category has subcategories) */}
-      {selectedCategory && selectedCategory.subcategories.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
-          <button
-            type="button"
-            onClick={() => onSelectSubcategory('all')}
-            aria-pressed={selectedSubcategoryId === 'all'}
-            className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-transform duration-100 active:scale-95 whitespace-nowrap ${
-              selectedSubcategoryId === 'all'
-                ? 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }`}
-          >
-            {t.storefront.allSubcategories}
-          </button>
+      {/* Row 5: Active Category Header Bar (Name + Live Count + Back to For You + Subcategory Pills) */}
+      {selectedCategory && (
+        <div
+          data-testid="home-active-category-bar"
+          className="space-y-2.5 rounded-2xl border border-green-100 bg-white p-3 shadow-2xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="truncate font-display text-sm font-extrabold text-[#141A15] sm:text-base">
+                {getNameByLang(selectedCategory, language)}
+              </h3>
+              <span
+                data-testid="home-active-category-count"
+                className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600 tabular-nums"
+              >
+                {visibleCount} {t.storefront.itemsCount}
+              </span>
+            </div>
 
-          {selectedCategory.subcategories.map((sub) => {
-            const active = selectedSubcategoryId === sub.id;
-            return (
+            <button
+              type="button"
+              data-testid="home-back-to-for-you-btn"
+              onClick={() => onSelectCategory('all')}
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-green-50 px-3 text-[11px] font-bold text-green-700 ring-1 ring-inset ring-green-600/30 transition-transform duration-100 hover:bg-green-100 active:scale-95 whitespace-nowrap"
+            >
+              <ArrowLeft
+                className="h-3.5 w-3.5 shrink-0 rtl:rotate-180"
+                aria-hidden="true"
+              />
+              <span>{t.categoriesPage.backToForYou}</span>
+            </button>
+          </div>
+
+          {selectedCategory.subcategories.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
               <button
-                key={sub.id}
                 type="button"
-                onClick={() => onSelectSubcategory(sub.id)}
-                aria-pressed={active}
-                className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-transform duration-100 active:scale-95 whitespace-nowrap ${
-                  active
-                    ? 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600'
+                onClick={() => onSelectSubcategory('all')}
+                aria-pressed={selectedSubcategoryId === 'all'}
+                className={`min-h-[34px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-transform duration-100 active:scale-95 whitespace-nowrap ${
+                  selectedSubcategoryId === 'all'
+                    ? 'bg-green-600 text-white'
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                 }`}
               >
-                {getNameByLang(sub, language)}
+                {t.storefront.allSubcategories}
               </button>
-            );
-          })}
+
+              {selectedCategory.subcategories.map((sub) => {
+                const active = selectedSubcategoryId === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => onSelectSubcategory(sub.id)}
+                    aria-pressed={active}
+                    className={`min-h-[34px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-transform duration-100 active:scale-95 whitespace-nowrap ${
+                      active
+                        ? 'bg-green-600 text-white'
+                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
+                  >
+                    {getNameByLang(sub, language)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Quiet item count line */}
-      <div className="flex items-center justify-between pt-0.5 text-[11px] font-medium text-gray-500 tabular-nums">
-        <span>
-          {visibleCount} {t.storefront.itemsCount}
-        </span>
-      </div>
+      {/* Quiet item count line when browsing search/section filters outside category bar & For You mode */}
+      {!selectedCategory && !isForYouMode && (
+        <div className="flex items-center justify-between pt-0.5 text-[11px] font-medium text-gray-500 tabular-nums">
+          <span>
+            {visibleCount} {t.storefront.itemsCount}
+          </span>
+        </div>
+      )}
     </section>
   );
 }

@@ -100,6 +100,41 @@ h1, h2, h3, .font-display {
   will-change: transform;
 }
 
+.momentum-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+@keyframes feed-swap-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-feed-swap {
+  animation: feed-swap-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+@keyframes swipe-hint-nudge {
+  0%, 100% {
+    transform: translateX(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+}
+
+.animate-swipe-hint {
+  animation: swipe-hint-nudge 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

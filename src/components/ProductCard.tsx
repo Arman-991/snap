@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Plus } from 'lucide-react';
+import { Heart, Plus } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { Category, Language, Product } from '../types/grocery';
@@ -8,6 +8,7 @@ import {
   matchesProductSectionFlag,
 } from '../utils/adminLogic';
 import { triggerFlyToBasket } from '../utils/flyToBasket';
+import { formatOrderedBadgeText } from '../utils/forYouLogic';
 import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
 import { ProductMediaImage } from './ProductMediaImage';
 
@@ -17,6 +18,9 @@ interface ProductCardProps {
   quantity: number;
   language: Language;
   t: TranslationDictionary;
+  isFavorite?: boolean;
+  orderedCount?: number;
+  onToggleFavorite?: (productId: string) => void;
   onIncrement: (product: Product) => void;
   onDecrement?: (product: Product) => void;
   onOpenDetail: (product: Product) => void;
@@ -28,6 +32,9 @@ export function ProductCard({
   quantity,
   language,
   t,
+  isFavorite = false,
+  orderedCount = 0,
+  onToggleFavorite,
   onIncrement,
   onOpenDetail,
 }: ProductCardProps) {
@@ -69,32 +76,36 @@ export function ProductCard({
         !inStock ? 'opacity-80' : ''
       }`}
     >
-      {/* Cohesive interactive top area */}
-      <button
-        type="button"
-        onClick={() => onOpenDetail(product)}
-        className="group flex flex-1 flex-col text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-600"
-      >
+      {/* Cohesive interactive top area (sibling buttons prevent invalid nested-button DOM) */}
+      <div className="flex flex-1 flex-col">
         <div
           ref={mediaBoxRef}
           className="relative aspect-[4/3] w-full overflow-hidden bg-gray-50"
         >
-          <ProductMediaImage
-            product={product}
-            categories={categories}
-            alt={name}
-            className="relative h-full w-full overflow-hidden bg-gray-50"
-            imgClassName={`h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03] ${
-              !inStock ? 'grayscale-[45%]' : ''
-            }`}
-          />
+          <button
+            type="button"
+            onClick={() => onOpenDetail(product)}
+            aria-label={`${t.product.viewDetails}: ${name}`}
+            className="group block h-full w-full text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-600"
+          >
+            <ProductMediaImage
+              product={product}
+              categories={categories}
+              alt={name}
+              className="relative h-full w-full overflow-hidden bg-gray-50"
+              imgClassName={`h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03] ${
+                !inStock ? 'grayscale-[45%]' : ''
+              }`}
+            />
+          </button>
+
           {!inStock ? (
-            <span className="absolute start-2 top-2 z-10 rounded-md bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            <span className="pointer-events-none absolute start-2 top-2 z-10 rounded-md bg-red-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
               {t.product.outOfStock}
             </span>
           ) : (
             isDeal && (
-              <span className="absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="pointer-events-none absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {t.storefront.sections.deals}
               </span>
             )
@@ -106,19 +117,62 @@ export function ProductCard({
               key={popTick}
               data-testid={`product-qty-badge-${product.id}`}
               aria-label={`${quantity}`}
-              className={`absolute end-2 top-2 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
+              className={`pointer-events-none absolute end-2 top-2 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
                 popTick > 0 ? 'animate-corner-badge-pop' : ''
               }`}
             >
               {quantity}
             </span>
           )}
+
+          {/* Bottom-end Favorite Heart Toggle */}
+          {onToggleFavorite && (
+            <button
+              type="button"
+              data-testid={`product-fav-${product.id}`}
+              aria-pressed={isFavorite}
+              aria-label={
+                isFavorite ? t.product.removeFavorite : t.product.addFavorite
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleFavorite(product.id);
+              }}
+              className={`absolute end-2 bottom-2 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm backdrop-blur-xs transition-all duration-150 active:scale-90 ${
+                isFavorite
+                  ? 'bg-rose-500 text-white shadow-rose-500/25'
+                  : 'bg-white/90 text-gray-500 hover:bg-white hover:text-rose-500'
+              }`}
+            >
+              <Heart
+                className={`h-4 w-4 ${isFavorite ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-1 flex-col px-2.5 pt-2.5 pb-1.5">
-          <span className="text-[11px] font-medium text-gray-500">
-            {product.size}
-          </span>
+        <button
+          type="button"
+          onClick={() => onOpenDetail(product)}
+          className="flex flex-1 flex-col px-2.5 pt-2.5 pb-1.5 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-600"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-gray-500">
+              {product.size}
+            </span>
+            {orderedCount > 0 && (
+              <span
+                data-testid={`product-ordered-badge-${product.id}`}
+                className="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-inset ring-amber-200/80"
+              >
+                {formatOrderedBadgeText(orderedCount, {
+                  orderedBefore: t.product.orderedBefore,
+                  orderedTimes: t.product.orderedTimes,
+                })}
+              </span>
+            )}
+          </div>
 
           <h3 className="mt-0.5 line-clamp-2 font-display text-[13px] font-bold leading-snug text-[#141A15]">
             {name}
@@ -136,8 +190,8 @@ export function ProductCard({
               )}
             </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </div>
 
       {/* Permanent solid green "+ Add" button on every in-stock card */}
       <div className="p-2.5 pt-1.5">

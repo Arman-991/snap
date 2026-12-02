@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronRight,
   ClipboardCheck,
+  Heart,
   Plus,
   Search,
   X,
@@ -28,6 +29,8 @@ interface CategoriesPageProps {
   selectedCategoryId: string | null;
   lowBandwidthMode?: boolean;
   getQuantity: (productId: string) => number;
+  isFavorite?: (productId: string) => boolean;
+  onToggleFavorite?: (productId: string) => void;
   onSelectCategory: (categoryId: string | null) => void;
   onOpenQuickList: () => void;
   onIncrement: (product: Product) => void;
@@ -41,6 +44,8 @@ interface CompactCategoryProductCardProps {
   quantity: number;
   language: Language;
   t: TranslationDictionary;
+  isFavorite?: boolean;
+  onToggleFavorite?: (productId: string) => void;
   onIncrement: (product: Product) => void;
   onDecrement: (product: Product) => void;
   onOpenDetail: (product: Product) => void;
@@ -52,6 +57,8 @@ function CompactCategoryProductCard({
   quantity,
   language,
   t,
+  isFavorite = false,
+  onToggleFavorite,
   onIncrement,
   onOpenDetail,
 }: CompactCategoryProductCardProps) {
@@ -93,31 +100,34 @@ function CompactCategoryProductCard({
         !inStock ? 'opacity-75' : ''
       }`}
     >
-      <button
-        type="button"
-        onClick={() => onOpenDetail(product)}
-        className="flex flex-1 flex-col text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#16A34A]"
-      >
+      <div className="flex flex-1 flex-col">
         <div
           ref={mediaBoxRef}
           className="relative aspect-[4/3] w-full overflow-hidden bg-[#F8FAFC]"
         >
-          <ProductMediaImage
-            product={product}
-            categories={categories}
-            alt={name}
-            className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
-            imgClassName={`h-full w-full object-cover object-center ${
-              !inStock ? 'grayscale-[50%]' : ''
-            }`}
-          />
+          <button
+            type="button"
+            onClick={() => onOpenDetail(product)}
+            aria-label={`${t.product.viewDetails}: ${name}`}
+            className="block h-full w-full text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#16A34A]"
+          >
+            <ProductMediaImage
+              product={product}
+              categories={categories}
+              alt={name}
+              className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
+              imgClassName={`h-full w-full object-cover object-center ${
+                !inStock ? 'grayscale-[50%]' : ''
+              }`}
+            />
+          </button>
           {!inStock ? (
-            <span className="absolute start-2 top-2 z-10 rounded-md bg-[#B42318] px-2 py-0.5 text-[10px] font-bold text-white">
+            <span className="pointer-events-none absolute start-2 top-2 z-10 rounded-md bg-[#B42318] px-2 py-0.5 text-[10px] font-bold text-white">
               {t.product.outOfStock}
             </span>
           ) : (
             isDeal && (
-              <span className="absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="pointer-events-none absolute start-2 top-2 z-10 rounded-md bg-green-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {t.storefront.sections.deals}
               </span>
             )
@@ -128,16 +138,45 @@ function CompactCategoryProductCard({
               key={popTick}
               data-testid={`cat-qty-badge-${product.id}`}
               aria-label={`${quantity}`}
-              className={`absolute end-2 top-2 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
+              className={`pointer-events-none absolute end-2 top-2 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
                 popTick > 0 ? 'animate-corner-badge-pop' : ''
               }`}
             >
               {quantity}
             </span>
           )}
+
+          {onToggleFavorite && (
+            <button
+              type="button"
+              data-testid={`cat-fav-${product.id}`}
+              aria-pressed={isFavorite}
+              aria-label={
+                isFavorite ? t.product.removeFavorite : t.product.addFavorite
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleFavorite(product.id);
+              }}
+              className={`absolute end-2 bottom-2 z-10 flex h-8 w-8 items-center justify-center rounded-full shadow-sm backdrop-blur-xs transition-all duration-150 active:scale-90 ${
+                isFavorite
+                  ? 'bg-rose-500 text-white shadow-rose-500/25'
+                  : 'bg-white/90 text-gray-500 hover:bg-white hover:text-rose-500'
+              }`}
+            >
+              <Heart
+                className={`h-4 w-4 ${isFavorite ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-1 flex-col px-2.5 pt-2.5 pb-1.5 sm:px-3.5 sm:pt-3">
+        <button
+          type="button"
+          onClick={() => onOpenDetail(product)}
+          className="flex flex-1 flex-col px-2.5 pt-2.5 pb-1.5 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#16A34A] sm:px-3.5 sm:pt-3"
+        >
           <h3 className="line-clamp-2 font-display text-[13px] font-bold leading-snug text-[#0F172A] sm:text-sm">
             {name}
           </h3>
@@ -157,8 +196,8 @@ function CompactCategoryProductCard({
               )}
             </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </div>
 
       <div className="p-2.5 pt-1.5 sm:p-3.5 sm:pt-2">
         {!inStock ? (
@@ -194,6 +233,8 @@ export function CategoriesPage({
   selectedCategoryId,
   lowBandwidthMode = false,
   getQuantity,
+  isFavorite,
+  onToggleFavorite,
   onSelectCategory,
   onOpenQuickList,
   onIncrement,
@@ -381,6 +422,8 @@ export function CategoriesPage({
                   quantity={getQuantity(product.id)}
                   language={language}
                   t={t}
+                  isFavorite={isFavorite ? isFavorite(product.id) : false}
+                  onToggleFavorite={onToggleFavorite}
                   onIncrement={onIncrement}
                   onDecrement={onDecrement}
                   onOpenDetail={onOpenDetail}

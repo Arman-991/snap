@@ -94,6 +94,10 @@ export interface TranslationDictionary {
     sectionLabel: string;
     codNote: string;
     outOfStock: string;
+    addFavorite: string;
+    removeFavorite: string;
+    orderedBefore: string;
+    orderedTimes: string;
   };
   cart: {
     title: string;
@@ -224,6 +228,14 @@ export interface TranslationDictionary {
     emptyCategoryTitle: string;
     emptyCategoryBody: string;
     floatingCartView: string;
+    forYouTitle: string;
+    forYouShort: string;
+    swipeHint: string;
+    forYouSectionHeader: string;
+    morePopularHeader: string;
+    popularDealsHeader: string;
+    backToForYou: string;
+    emptyCategoryJumpAll: string;
   };
   quickList: {
     bannerText: string;
@@ -360,6 +372,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       sectionLabel: 'بەش',
       codNote: 'پارەدان لە کاتی گەیشتندا (کاش)',
       outOfStock: 'نەماوە',
+      addFavorite: 'زیادکردن بۆ دڵخوازەکان',
+      removeFavorite: 'لابردن لە دڵخوازەکان',
+      orderedBefore: 'پێشتر کڕدراوە',
+      orderedTimes: '{count}× کڕدراوە',
     },
     cart: {
       title: 'سەبەتەی کڕین',
@@ -510,6 +526,14 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       emptyCategoryTitle: 'هیچ بەرهەمێک لەم پۆلەدا نەدۆزرایەوە',
       emptyCategoryBody: 'ژێرپۆلێکی تر هەڵبژێرە یان وشەی گەڕانەکە بسڕەوە.',
       floatingCartView: 'بینینی سەبەتە',
+      forYouTitle: 'دڵخواز و کڕدراوەکانت',
+      forYouShort: 'بۆ تۆ',
+      swipeHint: 'بەرەو لا ڕابکێشە',
+      forYouSectionHeader: 'ئەو کاڵایانەی پێشتر کڕیوتن و دڵخوازەکانت',
+      morePopularHeader: 'بەرهەمە باوەکانی تر',
+      popularDealsHeader: 'باوترین و داشکاندنەکانی ئەمڕۆ',
+      backToForYou: 'گەڕانەوە بۆ دڵخوازەکان',
+      emptyCategoryJumpAll: 'گەڕانەوە بۆ هەموو / باوترینەکان',
     },
     quickList: {
       bannerText: 'لیستی کڕینی خێرا — هەموو پێداویستییەکانت بە یەکجار هەڵبژێرە',
@@ -632,6 +656,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       sectionLabel: 'القسم',
       codNote: 'الدفع نقداً عند الاستلام',
       outOfStock: 'نفد المخزون',
+      addFavorite: 'إضافة إلى المفضلة',
+      removeFavorite: 'إزالة من المفضلة',
+      orderedBefore: 'طُلب سابقاً',
+      orderedTimes: 'طُلب {count} مرات',
     },
     cart: {
       title: 'سلة التسوق',
@@ -782,6 +810,14 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       emptyCategoryTitle: 'لا توجد منتجات في هذا القسم حالياً',
       emptyCategoryBody: 'جرّب قسماً فرعياً آخر أو امسح كلمة البحث.',
       floatingCartView: 'عرض السلة',
+      forYouTitle: 'مفضلاتك وطلباتك',
+      forYouShort: 'لك',
+      swipeHint: 'اسحب للمزيد',
+      forYouSectionHeader: 'منتجاتك المفضلة وطلباتك السابقة',
+      morePopularHeader: 'المزيد من المنتجات الرائجة',
+      popularDealsHeader: 'الأكثر طلباً وعروض اليوم',
+      backToForYou: 'العودة إلى لك',
+      emptyCategoryJumpAll: 'العودة إلى الكل / الرائج',
     },
     quickList: {
       bannerText: 'قائمة التسوق السريعة — اختر أغراضك دفعة واحدة',
@@ -904,6 +940,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       sectionLabel: 'Collection',
       codNote: 'Cash on Delivery only',
       outOfStock: 'Out of Stock',
+      addFavorite: 'Add to favorites',
+      removeFavorite: 'Remove from favorites',
+      orderedBefore: 'Ordered before',
+      orderedTimes: 'Ordered {count}x',
     },
     cart: {
       title: 'Your basket',
@@ -1054,6 +1094,14 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       emptyCategoryTitle: 'No items match in this category',
       emptyCategoryBody: 'Try another subcategory or clear your search.',
       floatingCartView: 'View Cart',
+      forYouTitle: 'Buy Again & Favorites',
+      forYouShort: 'For You',
+      swipeHint: 'Swipe',
+      forYouSectionHeader: 'Your Favorites & Previously Ordered',
+      morePopularHeader: 'More Popular Items',
+      popularDealsHeader: "Popular & Today's Deals",
+      backToForYou: 'Back to For You',
+      emptyCategoryJumpAll: 'Back to All / Popular',
     },
     quickList: {
       bannerText: 'Quick Shopping List — Pick your essentials fast',

@@ -22,6 +22,7 @@ import { CartProvider, useCartContext } from './context/CartContext';
 import { useAuthProfile } from './hooks/useAuthProfile';
 import { useBrowserOrderAlerts } from './hooks/useBrowserOrderAlerts';
 import { useCatalog } from './hooks/useCatalog';
+import { useFavorites } from './hooks/useFavorites';
 import { useLanguage } from './hooks/useLanguage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOrders } from './hooks/useOrders';
@@ -189,6 +190,10 @@ function CustomerAppShell({
 }: CustomerAppShellProps) {
   const cart = useCartContext();
   const browserAlerts = useBrowserOrderAlerts();
+  const favorites = useFavorites(
+    authProfile.user?.uid ?? null,
+    authProfile.profile
+  );
 
   const [activeView, setActiveView] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
@@ -792,6 +797,9 @@ function CustomerAppShell({
             settings={catalog.settings}
             banners={catalog.banners}
             categories={catalog.categories}
+            allActiveProducts={catalog.allActiveProducts}
+            orders={ordersHook.orders}
+            favoriteIds={favorites.favoriteIds}
             selectedCategory={catalog.selectedCategory}
             selectedCategoryId={catalog.selectedCategoryId}
             selectedSubcategoryId={catalog.selectedSubcategoryId}
@@ -803,6 +811,8 @@ function CustomerAppShell({
             loadingMore={catalog.loadingMore}
             isOnline={isOnline}
             getQuantity={cart.getQuantity}
+            isFavorite={favorites.isFavorite}
+            onToggleFavorite={favorites.toggleFavorite}
             onSearchChange={catalog.setSearchQuery}
             onSelectCategory={catalog.selectCategory}
             onSelectSubcategory={catalog.setSelectedSubcategoryId}
@@ -827,6 +837,8 @@ function CustomerAppShell({
             selectedCategoryId={selectedVisualCategoryId}
             lowBandwidthMode={Boolean(catalog.settings.lowBandwidthCategorySvgOnly)}
             getQuantity={cart.getQuantity}
+            isFavorite={favorites.isFavorite}
+            onToggleFavorite={favorites.toggleFavorite}
             onSelectCategory={setSelectedVisualCategoryId}
             onOpenQuickList={() => handleOpenQuickList('categories')}
             onIncrement={cart.increment}
@@ -842,6 +854,8 @@ function CustomerAppShell({
             categories={catalog.categories}
             allProducts={catalog.allActiveProducts}
             getQuantity={cart.getQuantity}
+            isFavorite={favorites.isFavorite}
+            onToggleFavorite={favorites.toggleFavorite}
             onBack={() => setActiveView(quickListReturnView)}
             onIncrement={cart.increment}
             onDecrement={cart.decrement}
@@ -963,6 +977,8 @@ function CustomerAppShell({
         quantity={selectedProduct ? cart.getQuantity(selectedProduct.id) : 0}
         language={language}
         t={t}
+        isFavorite={selectedProduct ? favorites.isFavorite(selectedProduct.id) : false}
+        onToggleFavorite={favorites.toggleFavorite}
         onClose={() => setSelectedProduct(null)}
         onIncrement={cart.increment}
         onDecrement={cart.decrement}

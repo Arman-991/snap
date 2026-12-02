@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  Heart,
   Plus,
   Trash2,
   X,
@@ -74,6 +75,8 @@ interface QuickListProductMiniCardProps {
   quantity: number;
   language: Language;
   t: TranslationDictionary;
+  isFavorite?: boolean;
+  onToggleFavorite?: (productId: string) => void;
   onIncrement: (product: Product) => void;
   onDecrement: (product: Product) => void;
   onOpenDetail: (product: Product) => void;
@@ -85,6 +88,8 @@ function QuickListProductMiniCard({
   quantity,
   language,
   t,
+  isFavorite = false,
+  onToggleFavorite,
   onIncrement,
   onOpenDetail,
 }: QuickListProductMiniCardProps) {
@@ -125,48 +130,82 @@ function QuickListProductMiniCard({
           : 'border-[#E2E8F0]'
       }`}
     >
-      <button
-        type="button"
-        onClick={() => onOpenDetail(product)}
-        className="flex flex-1 flex-col text-start"
-      >
+      <div className="flex flex-1 flex-col">
         <div
           ref={mediaBoxRef}
           className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#F8FAFC]"
         >
-          <ProductMediaImage
-            product={product}
-            categories={categories}
-            alt={name}
-            className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
-            imgClassName="h-full w-full object-cover object-center"
-          />
+          <button
+            type="button"
+            onClick={() => onOpenDetail(product)}
+            aria-label={`${t.product.viewDetails}: ${name}`}
+            className="block h-full w-full text-start"
+          >
+            <ProductMediaImage
+              product={product}
+              categories={categories}
+              alt={name}
+              className="relative h-full w-full overflow-hidden bg-[#F8FAFC]"
+              imgClassName="h-full w-full object-cover object-center"
+            />
+          </button>
 
           {quantity > 0 && (
             <span
               key={popTick}
               data-testid={`quicklist-qty-badge-${product.id}`}
               aria-label={`${quantity}`}
-              className={`absolute end-1.5 top-1.5 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
+              className={`pointer-events-none absolute end-1.5 top-1.5 z-10 flex h-7 min-w-[28px] items-center justify-center rounded-full border-2 border-white bg-green-600 px-1.5 text-xs font-extrabold text-white shadow-md tabular-nums ${
                 popTick > 0 ? 'animate-corner-badge-pop' : ''
               }`}
             >
               {quantity}
             </span>
           )}
+
+          {onToggleFavorite && (
+            <button
+              type="button"
+              data-testid={`quicklist-fav-${product.id}`}
+              aria-pressed={isFavorite}
+              aria-label={
+                isFavorite ? t.product.removeFavorite : t.product.addFavorite
+              }
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleFavorite(product.id);
+              }}
+              className={`absolute end-1.5 bottom-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full shadow-sm backdrop-blur-xs transition-all duration-150 active:scale-90 ${
+                isFavorite
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-white/90 text-gray-500 hover:bg-white hover:text-rose-500'
+              }`}
+            >
+              <Heart
+                className={`h-3.5 w-3.5 ${isFavorite ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
         </div>
 
-        <h4 className="mt-1.5 line-clamp-2 min-h-[2rem] font-display text-xs font-bold leading-snug text-[#0F172A]">
-          {name}
-        </h4>
-        <span className="mt-0.5 text-[11px] font-medium text-[#64748B]">
-          {product.size}
-        </span>
+        <button
+          type="button"
+          onClick={() => onOpenDetail(product)}
+          className="flex flex-1 flex-col text-start"
+        >
+          <h4 className="mt-1.5 line-clamp-2 min-h-[2rem] font-display text-xs font-bold leading-snug text-[#0F172A]">
+            {name}
+          </h4>
+          <span className="mt-0.5 text-[11px] font-medium text-[#64748B]">
+            {product.size}
+          </span>
 
-        <span className="mt-1.5 font-display text-xs font-extrabold text-[#0F172A] tabular-nums sm:text-sm">
-          {formatIqd(product.ourPrice, language)}
-        </span>
-      </button>
+          <span className="mt-1.5 font-display text-xs font-extrabold text-[#0F172A] tabular-nums sm:text-sm">
+            {formatIqd(product.ourPrice, language)}
+          </span>
+        </button>
+      </div>
 
       <div className="mt-2">
         <button
@@ -190,6 +229,8 @@ interface QuickShoppingListPageProps {
   categories?: Category[];
   allProducts: Product[];
   getQuantity: (productId: string) => number;
+  isFavorite?: (productId: string) => boolean;
+  onToggleFavorite?: (productId: string) => void;
   onBack: () => void;
   onIncrement: (product: Product) => void;
   onDecrement: (product: Product) => void;
@@ -202,6 +243,8 @@ export function QuickShoppingListPage({
   categories,
   allProducts,
   getQuantity,
+  isFavorite,
+  onToggleFavorite,
   onBack,
   onIncrement,
   onDecrement,
@@ -465,6 +508,8 @@ export function QuickShoppingListPage({
                       quantity={getQuantity(product.id)}
                       language={language}
                       t={t}
+                      isFavorite={isFavorite ? isFavorite(product.id) : false}
+                      onToggleFavorite={onToggleFavorite}
                       onIncrement={onIncrement}
                       onDecrement={onDecrement}
                       onOpenDetail={onOpenDetail}

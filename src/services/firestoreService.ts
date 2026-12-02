@@ -68,6 +68,7 @@ const STORAGE_KEYS = {
   profile: 'bazar_fresh_profile_v2',
   cart: CART_STORAGE_KEY,
   language: 'bazar_fresh_lang_v2',
+  favorites: 'bazar_fresh_favorites_v1',
 } as const;
 
 const LEGACY_CART_STORAGE_KEYS = [
@@ -218,6 +219,34 @@ export function clearCachedCartEverywhere(): void {
     }
   } catch {
     // ignore
+  }
+}
+
+export function loadCachedFavorites(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.favorites);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      .map((id) => id.trim().slice(0, 80))
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedFavorites(favoriteIds: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEYS.favorites,
+      JSON.stringify(favoriteIds.slice(0, 200))
+    );
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -650,6 +679,12 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
           : Array.isArray(d.cart)
             ? d.cart
             : [],
+      favoriteIds: Array.isArray(d.favoriteIds)
+        ? d.favoriteIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim().slice(0, 80))
+            .slice(0, 200)
+        : undefined,
       onesignalExternalId:
         typeof d.onesignalExternalId === 'string'
           ? d.onesignalExternalId
@@ -766,6 +801,32 @@ export async function syncCartToUserDoc(
   } catch (error) {
     // Non-fatal during offline periods, log structured error for diagnostics
     console.warn('Cart sync deferred:', error instanceof Error ? error.message : error);
+  }
+}
+
+export async function syncUserFavoritesToFirestore(
+  uid: string | null,
+  favoriteIds: string[],
+  hasProfile: boolean
+): Promise<void> {
+  const cleanIds = favoriteIds
+    .filter((id) => typeof id === 'string' && id.trim().length > 0)
+    .map((id) => id.trim().slice(0, 80))
+    .slice(0, 200);
+  saveCachedFavorites(cleanIds);
+
+  if (!uid || !auth.currentUser || !hasProfile) return;
+
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      favoriteIds: cleanIds,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn(
+      'Favorites sync deferred:',
+      error instanceof Error ? error.message : error
+    );
   }
 }
 
