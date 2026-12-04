@@ -13,6 +13,7 @@ import {
   fetchAllActiveProducts,
   fetchAllCategoriesForStorefront,
   fetchCmsTranslations,
+  fetchDepartmentsSettings,
   fetchStoreSettings,
   seedSampleCatalogToFirestore,
 } from '../services/firestoreService';
@@ -21,11 +22,13 @@ import type {
   Banner,
   Category,
   CmsTranslationsDoc,
+  DepartmentsSettingsDoc,
   Product,
   ProductSection,
   StoreSettings,
 } from '../types/grocery';
 import { matchesProductSectionFlag } from '../utils/adminLogic';
+import { filterByDepartment } from '../utils/departmentsLogic';
 import {
   matchesProductSearch,
   resolveStorefrontCategories,
@@ -35,10 +38,14 @@ const PAGE_SIZE = 16;
 
 export function useCatalog() {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [departmentsSettings, setDepartmentsSettings] =
+    useState<DepartmentsSettingsDoc | null>(null);
   const [cms, setCms] = useState<CmsTranslationsDoc>({});
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [allDepartmentsCategories, setAllDepartmentsCategories] = useState<Category[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [pagedProducts, setPagedProducts] = useState<Product[]>([]);
+  const [allDepartmentsProducts, setAllDepartmentsProducts] = useState<Product[]>([]);
   const [allActiveProducts, setAllActiveProducts] = useState<Product[]>([]);
   const [lastDoc, setLastDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -59,24 +66,35 @@ export function useCatalog() {
     setStatus('loading');
     setErrorMessage(null);
     try {
-      const [liveSettings, liveCms, liveBanners, liveAllCategories, firstPage, allProducts] =
-        await Promise.all([
-          fetchStoreSettings().catch(() => DEFAULT_STORE_SETTINGS),
-          fetchCmsTranslations().catch(() => ({})),
-          fetchActiveBanners().catch(() => []),
-          fetchAllCategoriesForStorefront(),
-          fetchActiveProductsPage({ pageSize: PAGE_SIZE }),
-          fetchAllActiveProducts().catch(() => []),
-        ]);
+      const [
+        liveSettings,
+        liveDepartmentsSettings,
+        liveCms,
+        liveBanners,
+        liveAllCategories,
+        firstPage,
+        allProducts,
+      ] = await Promise.all([
+        fetchStoreSettings().catch(() => DEFAULT_STORE_SETTINGS),
+        fetchDepartmentsSettings().catch(() => null),
+        fetchCmsTranslations().catch(() => ({})),
+        fetchActiveBanners().catch(() => []),
+        fetchAllCategoriesForStorefront(),
+        fetchActiveProductsPage({ pageSize: PAGE_SIZE }),
+        fetchAllActiveProducts().catch(() => []),
+      ]);
 
       setSettings(liveSettings);
+      setDepartmentsSettings(liveDepartmentsSettings);
       setCms(liveCms);
 
       if (liveAllCategories.length === 0 && firstPage.products.length === 0) {
         // Firestore has not been seeded yet — show first-run seed utility & local Erbil sample preview
         setIsFirestoreEmpty(true);
         setBanners(SEED_BANNERS);
+        setAllDepartmentsCategories(SEED_CATEGORIES);
         setCategories(SEED_CATEGORIES);
+        setAllDepartmentsProducts(SEED_PRODUCTS);
         setAllActiveProducts(SEED_PRODUCTS);
         setPagedProducts(SEED_PRODUCTS.slice(0, PAGE_SIZE));
         setPreviewLimit(PAGE_SIZE);
@@ -85,15 +103,27 @@ export function useCatalog() {
       } else {
         setIsFirestoreEmpty(false);
         setBanners(liveBanners.length > 0 ? liveBanners : SEED_BANNERS);
-        setCategories(
-          resolveStorefrontCategories(liveAllCategories, DEFAULT_15_CATEGORIES)
+        const groceryLiveCategories = filterByDepartment(liveAllCategories, 'grocery');
+        const resolvedGroceryCategories = resolveStorefrontCategories(
+          groceryLiveCategories,
+          DEFAULT_15_CATEGORIES
         );
-        setPagedProducts(firstPage.products);
+        const otherDeptCategories = liveAllCategories.filter(
+          (cat) => cat.isActive && cat.departmentId && cat.departmentId !== 'grocery'
+        );
+        setAllDepartmentsCategories([
+          ...resolvedGroceryCategories,
+          ...otherDeptCategories,
+        ]);
+        setCategories(resolvedGroceryCategories);
+
+        const combinedAllProducts =
+          allProducts.length > 0 ? allProducts : firstPage.products;
+        setAllDepartmentsProducts(combinedAllProducts);
+        setAllActiveProducts(filterByDepartment(combinedAllProducts, 'grocery'));
+        setPagedProducts(filterByDepartment(firstPage.products, 'grocery'));
         setLastDoc(firstPage.lastDoc);
         setHasMore(firstPage.hasMore);
-        setAllActiveProducts(
-          allProducts.length > 0 ? allProducts : firstPage.products
-        );
       }
 
       setStatus('ready');
@@ -122,10 +152,11 @@ export function useCatalog() {
           pageSize: PAGE_SIZE,
           lastDoc,
         });
+        const groceryNextItems = filterByDepartment(nextPage.products, 'grocery');
         setPagedProducts((prev) => {
           const seen = new Set(prev.map((p) => p.id));
           const merged = [...prev];
-          for (const item of nextPage.products) {
+          for (const item of groceryNextItems) {
             if (!seen.has(item.id)) merged.push(item);
           }
           return merged;
@@ -160,8 +191,8 @@ export function useCatalog() {
   }, [loadInitialCatalog]);
 
   const productsById = useMemo(
-    () => new Map(allActiveProducts.map((p) => [p.id, p])),
-    [allActiveProducts]
+    () => new Map(allDepartmentsProducts.map((p) => [p.id, p])),
+    [allDepartmentsProducts]
   );
 
   const selectedCategory = useMemo(
@@ -222,10 +253,13 @@ export function useCatalog() {
 
   return {
     settings,
+    departmentsSettings,
     cms,
     banners,
     categories,
+    allDepartmentsCategories,
     allActiveProducts,
+    allDepartmentsProducts,
     productsById,
     visibleProducts,
     selectedCategory,

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Globe,
+  LayoutGrid,
   ShoppingBag,
 } from 'lucide-react';
 import { useCartContext } from '../context/CartContext';
@@ -29,6 +30,7 @@ interface HeaderProps {
   onMarkAllNotificationsRead: () => void;
   onSelectMarket: () => void;
   onOpenCart: () => void;
+  onOpenHub?: () => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{
@@ -52,6 +54,7 @@ export function Header({
   onMarkAllNotificationsRead,
   onSelectMarket,
   onOpenCart,
+  onOpenHub,
 }: HeaderProps) {
   const { itemCount: cartCount } = useCartContext();
   const [logoFailed, setLogoFailed] = useState(false);
@@ -123,8 +126,21 @@ export function Header({
       data-testid="mobile-app-header"
       className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-gray-100 bg-white/90 px-3 backdrop-blur-md"
     >
-      {/* START SIDE: Compact Logo + Notification Bell */}
-      <div className="flex min-w-0 items-center gap-2">
+      {/* START SIDE: Compact 4-Dot Hub Button + Logo + Notification Bell */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        {onOpenHub && (
+          <button
+            type="button"
+            data-testid="header-hub-btn"
+            aria-label={t.hub.backToHubAria}
+            title={t.hub.hubButtonLabel}
+            onClick={onOpenHub}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-emerald-200/80 bg-emerald-50 text-emerald-700 transition-transform duration-100 hover:bg-emerald-100 active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+          >
+            <LayoutGrid className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="header-brand-logo"
@@ -146,7 +162,7 @@ export function Header({
               S
             </span>
           )}
-          <span className="truncate font-display text-base font-extrabold tracking-tight text-[#141A15]">
+          <span className="truncate font-display text-[15px] font-extrabold tracking-tight text-[#141A15]">
             {brandLabel}
           </span>
         </button>
@@ -344,7 +360,7 @@ export function Header({
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-green-600 px-3 text-xs font-bold text-white shadow-sm transition-transform duration-100 hover:bg-green-700 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600"
         >
           <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="hidden whitespace-nowrap min-[380px]:inline">
+          <span className="hidden whitespace-nowrap min-[440px]:inline">
             {t.nav.cart}
           </span>
           <span

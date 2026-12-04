@@ -12,13 +12,14 @@ import {
   MobileBottomNav,
   type BottomNavTab,
 } from './components/MobileBottomNav';
-import { OnboardingScreen } from './components/OnboardingScreen';
 import {
   OrderStatusBanner,
   type ActiveOrderAlert,
 } from './components/OrderStatusBanner';
 import { ProductDetailModal } from './components/ProductDetailModal';
+import { RadialDepartmentHub } from './components/RadialDepartmentHub';
 import { CartProvider, useCartContext } from './context/CartContext';
+import { DEPARTMENT_DEFAULT_IMAGES } from './data/departmentAssets';
 import { useAuthProfile } from './hooks/useAuthProfile';
 import { useBrowserOrderAlerts } from './hooks/useBrowserOrderAlerts';
 import { useCatalog } from './hooks/useCatalog';
@@ -27,16 +28,23 @@ import { useLanguage } from './hooks/useLanguage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOrders } from './hooks/useOrders';
 import { CategoriesPage } from './pages/CategoriesPage';
+import { DepartmentStorefrontPage } from './pages/DepartmentStorefrontPage';
 import { MarketPage } from './pages/MarketPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QuickShoppingListPage } from './pages/QuickShoppingListPage';
 import { syncMedianPushWithUser } from './lib/medianPush';
 import { fetchAdminRecord } from './services/firestoreService';
+import {
+  filterByDepartment,
+  mergeDepartmentConfigs,
+  parseInitialDepartmentFromUrl,
+} from './utils/departmentsLogic';
 import { navigateAppRoute } from './utils/secretAdminUnlock';
 import type {
   AppView,
   CustomerNotificationItem,
+  DepartmentId,
   Language,
   OrderRecord,
   OrderStatus,
@@ -195,6 +203,13 @@ function CustomerAppShell({
     authProfile.profile
   );
 
+  const [activeDepartment, setActiveDepartment] = useState<DepartmentId | null>(
+    () =>
+      typeof window !== 'undefined'
+        ? parseInitialDepartmentFromUrl(window.location.search)
+        : null
+  );
+
   const [activeView, setActiveView] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       const viewParam = new URLSearchParams(window.location.search).get('view');
@@ -268,13 +283,42 @@ function CustomerAppShell({
     catalog.cms.deliveredThankYouBody?.[language]?.trim()
   );
 
-  const bypassOnboarding =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('autostart') === '1';
+  const departments = useMemo(
+    () =>
+      mergeDepartmentConfigs(
+        DEPARTMENT_DEFAULT_IMAGES,
+        catalog.departmentsSettings
+      ),
+    [catalog.departmentsSettings]
+  );
+
+  const activeDepartmentConfig = useMemo(
+    () =>
+      activeDepartment
+        ? departments.find((d) => d.id === activeDepartment) ?? null
+        : null,
+    [activeDepartment, departments]
+  );
+
+  const activeDepartmentCategories = useMemo(
+    () =>
+      activeDepartment && activeDepartment !== 'grocery'
+        ? filterByDepartment(catalog.allDepartmentsCategories, activeDepartment)
+        : [],
+    [activeDepartment, catalog.allDepartmentsCategories]
+  );
+
+  const activeDepartmentProducts = useMemo(
+    () =>
+      activeDepartment && activeDepartment !== 'grocery'
+        ? filterByDepartment(catalog.allDepartmentsProducts, activeDepartment)
+        : [],
+    [activeDepartment, catalog.allDepartmentsProducts]
+  );
 
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [activeView, selectedVisualCategoryId, Boolean(authProfile.profile)]);
+  }, [activeDepartment, activeView, selectedVisualCategoryId]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -591,14 +635,6 @@ function CustomerAppShell({
     setConfirmedOrder(null);
   }, []);
 
-  const handleCompleteOnboarding = useCallback(
-    async (input: ProfileFormInput) => {
-      await authProfile.saveProfile(input, cart.items);
-      setActiveView('market');
-    },
-    [authProfile, cart.items]
-  );
-
   const handleSaveProfile = useCallback(
     async (input: ProfileFormInput) => {
       await authProfile.saveProfile(input, cart.items);
@@ -606,12 +642,24 @@ function CustomerAppShell({
     [authProfile, cart.items]
   );
 
+  const handleOpenHub = useCallback(() => {
+    setActiveDepartment(null);
+  }, []);
+
+  const handleSelectDepartment = useCallback((deptId: DepartmentId) => {
+    setActiveDepartment(deptId);
+    if (deptId === 'grocery') {
+      setActiveView('market');
+    }
+  }, []);
+
   const handlePlaceOrder = useCallback(async () => {
     ordersHook.clearSubmitError();
     const created = await ordersHook.placeOrder({
       profile: authProfile.profile,
       lines: cart.lines,
       settings: catalog.settings,
+      departmentId: activeDepartment ?? 'grocery',
     });
     if (created) {
       clearedOrderIdsRef.current.add(created.id);
@@ -619,7 +667,7 @@ function CustomerAppShell({
       cart.clearCart();
       setConfirmedOrder(created);
     }
-  }, [authProfile.profile, cart, catalog.settings, ordersHook]);
+  }, [activeDepartment, authProfile.profile, cart, catalog.settings, ordersHook]);
 
   const handleOrderAgain = useCallback(
     (order: OrderRecord) => {
@@ -704,34 +752,138 @@ function CustomerAppShell({
     [activeView, handleSelectCategories, handleSelectDeals, handleSelectMarket]
   );
 
-  if (authProfile.profileLoading && !authProfile.profile && !bypassOnboarding) {
+  const sharedModals = (
+    <>
+      <CartDrawer
+        isOpen={isCartOpen}
+        t={t}
+        language={language}
+        categories={catalog.allDepartmentsCategories}
+        settings={catalog.settings}
+        profile={authProfile.profile}
+        isOnline={isOnline}
+        isSubmitting={ordersHook.isSubmitting}
+        submitErrorCode={ordersHook.submitErrorCode}
+        confirmedOrder={confirmedOrder}
+        orderAlert={orderAlert}
+        onDismissOrderAlert={handleDismissOrderAlert}
+        onClose={handleCloseCart}
+        onEditProfile={() => {
+          handleCloseCart();
+          setActiveDepartment('grocery');
+          setActiveView('profile');
+        }}
+        onPlaceOrder={handlePlaceOrder}
+        onViewOrders={() => {
+          handleCloseCart();
+          setActiveDepartment('grocery');
+          setActiveView('orders');
+        }}
+        onResetConfirmation={() => setConfirmedOrder(null)}
+      />
+
+      <DeliveredThankYouModal
+        payload={thankYouModal}
+        hasCustomBodyOverride={hasCustomThankYouBody}
+        t={t}
+        language={language}
+        onContinueShopping={() => {
+          if (thankYouModal) {
+            markDeliveredPopupSeen(thankYouModal.orderId);
+          }
+          setThankYouModal(null);
+          setActiveDepartment('grocery');
+          handleSelectDeals();
+        }}
+        onClose={() => {
+          if (thankYouModal) {
+            markDeliveredPopupSeen(thankYouModal.orderId);
+          }
+          setThankYouModal(null);
+        }}
+      />
+
+      <ProductDetailModal
+        product={selectedProduct}
+        categories={catalog.allDepartmentsCategories}
+        quantity={selectedProduct ? cart.getQuantity(selectedProduct.id) : 0}
+        language={language}
+        t={t}
+        isFavorite={selectedProduct ? favorites.isFavorite(selectedProduct.id) : false}
+        onToggleFavorite={favorites.toggleFavorite}
+        onClose={() => setSelectedProduct(null)}
+        onIncrement={cart.increment}
+        onDecrement={cart.decrement}
+      />
+    </>
+  );
+
+  // OPENING SCREEN: Radial Department Launch Hub
+  if (activeDepartment === null) {
     return (
-      <div className="min-h-[100dvh] w-full bg-[#EEF2F0]">
-        <div className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] items-center justify-center bg-[#F8FAFC] px-4 shadow-[0_0_40px_rgba(0,0,0,0.08)]">
-          <div className="text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-primary)] font-display text-lg font-extrabold text-[var(--brand-primary-fg)]">
-              S
-            </div>
-            <p className="mt-3 font-display text-base font-bold text-[#141A15]">
-              {t.brandName}
-            </p>
-          </div>
-        </div>
-      </div>
+      <>
+        <RadialDepartmentHub
+          t={t}
+          language={language}
+          departments={departments}
+          cartCount={cart.itemCount}
+          notifications={notifications}
+          onChangeLanguage={setLanguage}
+          onOpenCart={handleOpenCart}
+          onSelectNotification={handleSelectNotification}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+          onSelectDepartment={handleSelectDepartment}
+        />
+        {sharedModals}
+      </>
     );
   }
 
-  if (!authProfile.profile && !bypassOnboarding) {
+  // NON-GROCERY DEPARTMENT VIEW (Clothes, Cosmetics, Home, Electronics, Food & Restaurants)
+  if (activeDepartment !== 'grocery' && activeDepartmentConfig) {
     return (
       <div className="min-h-[100dvh] w-full bg-[#EEF2F0]">
-        <div className="relative mx-auto min-h-[100dvh] w-full max-w-[480px] bg-[#F8FAFC] shadow-[0_0_40px_rgba(0,0,0,0.08)]">
-          <OnboardingScreen
+        <div
+          data-testid="customer-app-shell"
+          className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-[#F8FAFC] pb-[calc(2rem+env(safe-area-inset-bottom))] text-[#141A15] shadow-[0_0_40px_rgba(0,0,0,0.08)]"
+        >
+          <Header
             t={t}
             language={language}
-            anonymousDisabled={authProfile.anonymousDisabled}
+            storeName={catalog.settings.storeName}
+            logoUrl={catalog.settings.logoUrl}
+            notifications={notifications}
             onChangeLanguage={setLanguage}
-            onComplete={handleCompleteOnboarding}
+            onSelectNotification={handleSelectNotification}
+            onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+            onSelectMarket={() => handleSelectDepartment('grocery')}
+            onOpenCart={handleOpenCart}
+            onOpenHub={handleOpenHub}
           />
+
+          <div className="flex-1">
+            <DepartmentStorefrontPage
+              department={activeDepartmentConfig}
+              categories={activeDepartmentCategories}
+              products={activeDepartmentProducts}
+              language={language}
+              t={t}
+              getQuantity={cart.getQuantity}
+              isFavorite={favorites.isFavorite}
+              onToggleFavorite={favorites.toggleFavorite}
+              onIncrement={cart.increment}
+              onDecrement={cart.decrement}
+              onOpenDetail={setSelectedProduct}
+              onOpenGrocery={() => handleSelectDepartment('grocery')}
+              onOpenHub={handleOpenHub}
+            />
+          </div>
+
+          {!isCartOpen && (
+            <FloatingCartBar t={t} onOpenCart={handleOpenCart} />
+          )}
+
+          {sharedModals}
         </div>
       </div>
     );
@@ -741,7 +893,7 @@ function CustomerAppShell({
     <div className="min-h-[100dvh] w-full bg-[#EEF2F0]">
       <div
         data-testid="customer-app-shell"
-        className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-[#F8FAFC] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[#141A15] shadow-[0_0_40px_rgba(0,0,0,0.08)]"
+        className="animate-dept-page-enter relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-[#F8FAFC] pb-[calc(5rem+env(safe-area-inset-bottom))] text-[#141A15] shadow-[0_0_40px_rgba(0,0,0,0.08)]"
       >
         <Header
           t={t}
@@ -754,6 +906,7 @@ function CustomerAppShell({
           onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
           onSelectMarket={handleSelectMarket}
           onOpenCart={handleOpenCart}
+          onOpenHub={handleOpenHub}
         />
 
         {orderAlert && activeView !== 'orders' && (
@@ -925,64 +1078,7 @@ function CustomerAppShell({
         onSelectTab={handleBottomNavTab}
       />
 
-      <CartDrawer
-        isOpen={isCartOpen}
-        t={t}
-        language={language}
-        categories={catalog.categories}
-        settings={catalog.settings}
-        profile={authProfile.profile}
-        isOnline={isOnline}
-        isSubmitting={ordersHook.isSubmitting}
-        submitErrorCode={ordersHook.submitErrorCode}
-        confirmedOrder={confirmedOrder}
-        orderAlert={orderAlert}
-        onDismissOrderAlert={handleDismissOrderAlert}
-        onClose={handleCloseCart}
-        onEditProfile={() => {
-          handleCloseCart();
-          setActiveView('profile');
-        }}
-        onPlaceOrder={handlePlaceOrder}
-        onViewOrders={() => {
-          handleCloseCart();
-          setActiveView('orders');
-        }}
-        onResetConfirmation={() => setConfirmedOrder(null)}
-      />
-
-      <DeliveredThankYouModal
-        payload={thankYouModal}
-        hasCustomBodyOverride={hasCustomThankYouBody}
-        t={t}
-        language={language}
-        onContinueShopping={() => {
-          if (thankYouModal) {
-            markDeliveredPopupSeen(thankYouModal.orderId);
-          }
-          setThankYouModal(null);
-          handleSelectDeals();
-        }}
-        onClose={() => {
-          if (thankYouModal) {
-            markDeliveredPopupSeen(thankYouModal.orderId);
-          }
-          setThankYouModal(null);
-        }}
-      />
-
-      <ProductDetailModal
-        product={selectedProduct}
-        categories={catalog.categories}
-        quantity={selectedProduct ? cart.getQuantity(selectedProduct.id) : 0}
-        language={language}
-        t={t}
-        isFavorite={selectedProduct ? favorites.isFavorite(selectedProduct.id) : false}
-        onToggleFavorite={favorites.toggleFavorite}
-        onClose={() => setSelectedProduct(null)}
-        onIncrement={cart.increment}
-        onDecrement={cart.decrement}
-      />
+      {sharedModals}
       </div>
     </div>
   );

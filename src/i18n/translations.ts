@@ -253,6 +253,18 @@ export interface TranslationDictionary {
     stickyCartCta: string;
     backToMarket: string;
   };
+  hub: {
+    openBadge: string;
+    enterSupermarket: string;
+    backToHubAria: string;
+    hubButtonLabel: string;
+    departmentReadyTitle: string;
+    departmentReadyBody: string;
+    browseSupermarketCta: string;
+    backToAllDepartments: string;
+    departmentSearchPlaceholder: string;
+    departmentClosedBadge: string;
+  };
   footer: {
     tagline: string;
     copyright: string;
@@ -551,6 +563,19 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       stickyCartCta: 'بڕۆ سەبەتە و پاشەکەوتەکەت ببینە',
       backToMarket: 'گەڕانەوە',
     },
+    hub: {
+      openBadge: 'کراوەیە',
+      enterSupermarket: 'چوونە ناو سوپەرمارکێت',
+      backToHubAria: 'گەڕانەوە بۆ بەشە سەرەکییەکان',
+      hubButtonLabel: 'بەشەکان',
+      departmentReadyTitle: 'بەشەکە کراوەیە و ئامادەیە',
+      departmentReadyBody:
+        'ئەم بەشە بەم زووانە پڕ دەکرێت لە باشترین کاڵاکانی هەولێر. لە ئێستادا دەتوانیت بە خێرایی لە سوپەرمارکێت کڕین بکەیت.',
+      browseSupermarketCta: 'چوونە ناو سوپەرمارکێت',
+      backToAllDepartments: 'گەڕانەوە بۆ هەموو بەشەکان',
+      departmentSearchPlaceholder: 'گەڕان لەم بەشەدا…',
+      departmentClosedBadge: 'بەم زووانە',
+    },
     footer: {
       tagline: 'سوپەرمارکێتی ڕۆژانەی هەولێر بە نرخی گونجاو و پارەدان لە کاتی گەیشتن.',
       copyright: '© ٢٠٢٦ بازاڕ فرێش',
@@ -835,6 +860,19 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       stickyCartCta: 'انتقل للسلة وشاهد توفيرك',
       backToMarket: 'رجوع',
     },
+    hub: {
+      openBadge: 'متاح',
+      enterSupermarket: 'ادخل السوبرماركت',
+      backToHubAria: 'العودة إلى الأقسام الرئيسية',
+      hubButtonLabel: 'الأقسام',
+      departmentReadyTitle: 'القسم مفتوح وجاهز',
+      departmentReadyBody:
+        'يتم تجهيز أفضل المنتجات والعروض لهذا القسم قريباً. يمكنك التسوق الآن من السوبرماركت بتوصيل سريع.',
+      browseSupermarketCta: 'ادخل السوبرماركت',
+      backToAllDepartments: 'العودة إلى كل الأقسام',
+      departmentSearchPlaceholder: 'ابحث في هذا القسم…',
+      departmentClosedBadge: 'قريباً',
+    },
     footer: {
       tagline: 'سوبرماركت أربيل اليومي بأسعار أقل من السوق والدفع عند الاستلام.',
       copyright: '© 2026 بازار فريش',
@@ -1118,6 +1156,19 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       inCartBadge: 'In cart',
       stickyCartCta: 'Go to Cart & See Your Savings',
       backToMarket: 'Back',
+    },
+    hub: {
+      openBadge: 'Open',
+      enterSupermarket: 'Enter Supermarket',
+      backToHubAria: 'Back to Departments Hub',
+      hubButtonLabel: 'Hub',
+      departmentReadyTitle: 'Department Open & Ready',
+      departmentReadyBody:
+        'New products and curated collections are arriving in this department soon. Meanwhile, explore our full Supermarket catalog.',
+      browseSupermarketCta: 'Enter Supermarket',
+      backToAllDepartments: 'Back to All Departments',
+      departmentSearchPlaceholder: 'Search in this department…',
+      departmentClosedBadge: 'Soon',
     },
     footer: {
       tagline: 'Daily Erbil neighborhood supermarket with transparent savings and Cash on Delivery.',

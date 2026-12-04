@@ -46,6 +46,9 @@ import type {
   CartItem,
   Category,
   CmsTranslationsDoc,
+  DepartmentId,
+  DepartmentOverride,
+  DepartmentsSettingsDoc,
   Language,
   OrderItemSnapshot,
   OrderRecord,
@@ -54,6 +57,10 @@ import type {
   StoreSettings,
   UserProfile,
 } from '../types/grocery';
+import {
+  DEPARTMENT_IDS,
+  resolveDepartmentId,
+} from '../utils/departmentsLogic';
 import {
   buildGoogleMapsUrl,
   calculateLiveCartSummary,
@@ -388,6 +395,35 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
   }
 }
 
+export async function fetchDepartmentsSettings(): Promise<DepartmentsSettingsDoc | null> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'departments'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    const rawMap =
+      d.departments && typeof d.departments === 'object'
+        ? (d.departments as Record<string, unknown>)
+        : {};
+    const departments: Partial<Record<DepartmentId, DepartmentOverride>> = {};
+    for (const deptId of DEPARTMENT_IDS) {
+      const entry = rawMap[deptId];
+      if (entry && typeof entry === 'object') {
+        const rec = entry as Record<string, unknown>;
+        departments[deptId] = {
+          imageUrl: typeof rec.imageUrl === 'string' ? rec.imageUrl : undefined,
+          isActive: typeof rec.isActive === 'boolean' ? rec.isActive : undefined,
+        };
+      }
+    }
+    return {
+      departments,
+      updatedAtMs: d.updatedAt ? timestampToMs(d.updatedAt) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchCmsTranslations(): Promise<CmsTranslationsDoc> {
   try {
     const snap = await getDoc(doc(db, 'cms', 'translations'));
@@ -474,6 +510,7 @@ export async function fetchAllCategoriesForStorefront(): Promise<Category[]> {
           subcategories: Array.isArray(d.subcategories) ? d.subcategories : [],
           sortOrder: Number(d.sortOrder || 0),
           isActive: Boolean(d.isActive),
+          departmentId: resolveDepartmentId(d.departmentId),
         };
       })
       .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -517,6 +554,7 @@ function mapProductDoc(docSnap: QueryDocumentSnapshot<DocumentData>): Product {
       typeof d.showInPopular === 'boolean' ? d.showInPopular : section === 'popular',
     isNew: typeof d.isNew === 'boolean' ? d.isNew : section === 'new',
     isActive: Boolean(d.isActive),
+    departmentId: resolveDepartmentId(d.departmentId),
     createdAt: d.createdAt ? timestampToMs(d.createdAt) : null,
     updatedAt: d.updatedAt ? timestampToMs(d.updatedAt) : null,
   };
@@ -856,8 +894,10 @@ export async function placeCashOnDeliveryOrder(params: {
   profile: UserProfile;
   lines: ResolvedCartLine[];
   settings: StoreSettings;
+  departmentId?: DepartmentId;
 }): Promise<OrderRecord> {
   const { uid, profile, lines, settings } = params;
+  const resolvedDept = resolveDepartmentId(params.departmentId);
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new OrderGuardError('OFFLINE');
@@ -987,6 +1027,7 @@ export async function placeCashOnDeliveryOrder(params: {
       deliveryFee: summary.deliveryFee,
       grandTotal: summary.grandTotal,
       status: 'New',
+      departmentId: resolvedDept,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1034,6 +1075,7 @@ export async function placeCashOnDeliveryOrder(params: {
     deliveryFee: summary.deliveryFee,
     grandTotal: summary.grandTotal,
     status: 'New',
+    departmentId: resolvedDept,
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
   };
@@ -1063,6 +1105,7 @@ function mapOrderDoc(docSnap: QueryDocumentSnapshot<DocumentData>): OrderRecord 
     deliveryFee: Number(d.deliveryFee || 0),
     grandTotal: Number(d.grandTotal || 0),
     status: d.status || 'New',
+    departmentId: resolveDepartmentId(d.departmentId),
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),
   };

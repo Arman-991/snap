@@ -4,6 +4,35 @@ export type TextDirection = 'ltr' | 'rtl';
 
 export type AppView = 'market' | 'categories' | 'quicklist' | 'orders' | 'profile';
 
+export type DepartmentId =
+  | 'grocery'
+  | 'clothes'
+  | 'cosmetics'
+  | 'home'
+  | 'electronics'
+  | 'food-restaurants';
+
+export interface DepartmentOverride {
+  imageUrl?: string;
+  isActive?: boolean;
+}
+
+export interface DepartmentsSettingsDoc {
+  departments: Partial<Record<DepartmentId, DepartmentOverride>>;
+  updatedAtMs?: number;
+}
+
+export interface DepartmentConfigItem {
+  id: DepartmentId;
+  orbitIndex: number;
+  nameKu: string;
+  nameAr: string;
+  nameEn: string;
+  imageUrl: string;
+  isActive: boolean;
+  isPrimary?: boolean;
+}
+
 export type ProductSection = 'deals' | 'popular' | 'new' | 'recommended';
 
 export type OrderStatus =
@@ -114,6 +143,7 @@ export interface Category {
   subcategories: Subcategory[];
   sortOrder: number;
   isActive: boolean;
+  departmentId?: DepartmentId;
 }
 
 export interface Product {
@@ -135,6 +165,7 @@ export interface Product {
   showInPopular?: boolean;
   isNew?: boolean;
   isActive: boolean;
+  departmentId?: DepartmentId;
   createdAt?: string | number | null;
   updatedAt?: string | number | null;
 }
@@ -252,6 +283,7 @@ export interface OrderRecord {
   deliveryFee: number;
   grandTotal: number;
   status: OrderStatus;
+  departmentId?: DepartmentId;
   createdAtMs: number;
   updatedAtMs: number;
 }

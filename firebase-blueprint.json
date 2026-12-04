@@ -63,6 +63,22 @@
         "themeColor"
       ]
     },
+    "DepartmentsSettings": {
+      "title": "DepartmentsSettings",
+      "description": "Multi-department launch hub settings storing optional custom circle images and active toggles per department (stored at settings/departments).",
+      "type": "object",
+      "properties": {
+        "departments": {
+          "type": "object",
+          "description": "Map keyed by DepartmentId containing optional custom imageUrl and isActive boolean."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["departments"]
+    },
     "CmsTranslations": {
       "title": "CmsTranslations",
       "description": "Owner-editable trilingual customer-facing copy overrides safely merged over code defaults.",
@@ -121,6 +137,10 @@
         },
         "isActive": {
           "type": "boolean"
+        },
+        "departmentId": {
+          "type": "string",
+          "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics"]
         }
       },
       "required": [
@@ -210,6 +230,10 @@
         },
         "isActive": {
           "type": "boolean"
+        },
+        "departmentId": {
+          "type": "string",
+          "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics"]
         },
         "createdAt": {
           "type": "string",
@@ -434,6 +458,10 @@
           "type": "string",
           "enum": ["New", "Called", "Confirmed", "Bought", "Delivered", "Cancelled", "Fake"]
         },
+        "departmentId": {
+          "type": "string",
+          "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -636,7 +664,7 @@
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },
-      "description": "Storefront global configuration (document ID: store)."
+      "description": "Storefront global configuration (document IDs: store, departments)."
     },
     "/cms/{docId}": {
       "schema": { "$ref": "#/entities/CmsTranslations" },
