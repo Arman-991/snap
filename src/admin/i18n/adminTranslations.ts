@@ -143,6 +143,12 @@ export interface AdminDictionary {
     autoCreateCategoriesNote: string;
     autoCreateCategoriesStaffNote: string;
     driveLinksConvertedNote: string;
+    departmentLabel: string;
+    allDepartments: string;
+    generalCategoryOption: string;
+    noCategoriesInDeptHint: string;
+    restaurantNameLabel: string;
+    prepTimeLabel: string;
   };
   backup: {
     reminderTitle: string;
@@ -168,6 +174,9 @@ export interface AdminDictionary {
     loadingDefaults: string;
     defaultsAddedMsg: string;
     defaultsAlreadyPresentMsg: string;
+    departmentLabel: string;
+    allDepartments: string;
+    departmentHint: string;
   };
   customers: {
     title: string;
@@ -233,6 +242,19 @@ export interface AdminDictionary {
     oneSignalTestSent: string;
     oneSignalTestTargetError: string;
     oneSignalNotConfiguredError: string;
+    oneSignalTestDepartmentLabel: string;
+    oneSignalTestPreviewLabel: string;
+    oneSignalTestLocalBtn: string;
+    oneSignalTestLocalSent: string;
+    oneSignalTestLocalDenied: string;
+    oneSignalTestLocalUnsupported: string;
+    testDeptGrocery: string;
+    testDeptFood: string;
+    testDeptClothes: string;
+    testDeptCosmetics: string;
+    testDeptHome: string;
+    testDeptElectronics: string;
+    testDeptMixed: string;
     showKey: string;
     hideKey: string;
     pushBackendChecking: string;
@@ -428,6 +450,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       autoCreateCategoriesNote: 'Will auto-create {count} missing categories',
       autoCreateCategoriesStaffNote: '{count} missing category ID(s) detected (sign in as Owner to auto-create them)',
       driveLinksConvertedNote: 'Auto-converted {count} Google Drive photo link(s) to direct images',
+      departmentLabel: 'Main Section / Department *',
+      allDepartments: 'All Sections',
+      generalCategoryOption: 'General (No specific category yet)',
+      noCategoriesInDeptHint: 'No categories in this section yet — you can save directly under General or create categories in the Categories tab.',
+      restaurantNameLabel: 'Restaurant / Kitchen Name (optional)',
+      prepTimeLabel: 'Prep Time (e.g. 20-30 min)',
     },
     backup: {
       reminderTitle: 'Weekly Excel Backup Recommended',
@@ -453,6 +481,9 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       loadingDefaults: 'Loading categories…',
       defaultsAddedMsg: 'Added {count} default supermarket categories.',
       defaultsAlreadyPresentMsg: 'All 15 default supermarket categories are already loaded.',
+      departmentLabel: 'Main Section / Department *',
+      allDepartments: 'All Sections',
+      departmentHint: 'Choose which of the 6 storefront sections (Grocery, Food & Restaurants, Clothes, Cosmetics, Home, Electronics) this category belongs to.',
     },
     customers: {
       title: 'Customers & Blocklist',
@@ -510,14 +541,27 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       oneSignalAutoPushOff: 'OFF (Paused)',
       oneSignalSaveBtn: 'Save Mobile Push Settings',
       oneSignalSavedToast: 'Mobile Push settings saved securely.',
-      oneSignalTestTitle: 'Send Test Notification',
+      oneSignalTestTitle: 'Test Delivered Notification',
       oneSignalTestPlaceholder: 'Customer phone (e.g. 0750 123 4567) or Firebase UID…',
-      oneSignalTestHint: 'Targets the customer device registered via Median APK External User ID.',
-      oneSignalTestBtn: 'Send Test Notification',
+      oneSignalTestHint: 'Pick any department to preview its Kurdish/Arabic/English wording on this device or send a real OneSignal push.',
+      oneSignalTestBtn: 'Send Mobile Push',
       oneSignalTestSending: 'Sending…',
-      oneSignalTestSent: 'Test push notification sent successfully!',
+      oneSignalTestSent: 'Test Delivered notification sent successfully!',
       oneSignalTestTargetError: 'Enter a valid Firebase UID or registered customer phone number.',
       oneSignalNotConfiguredError: 'Please enter both OneSignal App ID and REST API Key first.',
+      oneSignalTestDepartmentLabel: 'Department to Test',
+      oneSignalTestPreviewLabel: 'Live Notification Preview',
+      oneSignalTestLocalBtn: 'Preview on This Device',
+      oneSignalTestLocalSent: 'Local device notification sent via Service Worker!',
+      oneSignalTestLocalDenied: 'Notification permission is blocked in this browser. Enable notifications in browser settings to preview locally.',
+      oneSignalTestLocalUnsupported: 'Browser notifications are not supported on this device.',
+      testDeptGrocery: 'Grocery',
+      testDeptFood: 'Food & Restaurants',
+      testDeptClothes: 'Clothes',
+      testDeptCosmetics: 'Cosmetics',
+      testDeptHome: 'Home',
+      testDeptElectronics: 'Electronics',
+      testDeptMixed: 'Mixed (Multi-Department)',
       showKey: 'Show key',
       hideKey: 'Hide key',
       pushBackendChecking: 'Checking push server…',
@@ -711,6 +755,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       autoCreateCategoriesNote: '{count} پۆلی ونبوو بەخۆکارانە دروست دەکرێت',
       autoCreateCategoriesStaffNote: '{count} پۆلی نەناسراو دۆزرایەوە (بە هەژماری خاوەن بچۆ ژوورەوە بۆ دروستکردنی خۆکار)',
       driveLinksConvertedNote: '{count} بەستەری وێنەی Google Drive گۆڕدرا بۆ وێنەی ڕاستەوخۆ',
+      departmentLabel: 'بەشی سەرەکی *',
+      allDepartments: 'هەموو بەشەکان',
+      generalCategoryOption: 'گشتی (بێ پۆلی دیاریکراو)',
+      noCategoriesInDeptHint: 'هێشتا هیچ پۆلێک لەم بەشەدا نییە — دەتوانیت ڕاستەوخۆ بە «گشتی» پاشەکەوتی بکەیت یان پۆل لە تابی بەشەکان زیاد بکەیت.',
+      restaurantNameLabel: 'ناوی چێشتخانە (ئارەزوومەندانە)',
+      prepTimeLabel: 'کاتی ئامادەکردن (بۆ نموونە 20-30 خولەک)',
     },
     backup: {
       reminderTitle: 'باکاپی هەفتانەی Excel پێشنیار دەکرێت',
@@ -736,6 +786,9 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       loadingDefaults: 'بارکردنی پۆلەکان…',
       defaultsAddedMsg: '{count} پۆلی سەرەکی سوپەرمارکێت زیادکران.',
       defaultsAlreadyPresentMsg: 'هەموو ١٥ پۆلی سەرەکی پێشتر بارکراون.',
+      departmentLabel: 'بەشی سەرەکی *',
+      allDepartments: 'هەموو بەشەکان',
+      departmentHint: 'دیاری بکە ئەم پۆلە لە کام لە ٦ بەشە سەرەکییەکە دەربکەوێت (سوپەرمارکێت، چێشتخانە، جلوبەرگ، جوانکاری، ماڵ، ئەلیکترۆنیات).',
     },
     customers: {
       title: 'کڕیارەکان و لیستی بلۆک',
@@ -793,14 +846,27 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       oneSignalAutoPushOff: 'ڕاگیراوە',
       oneSignalSaveBtn: 'پاشەکەوتکردنی ڕێکخستنی OneSignal',
       oneSignalSavedToast: 'ڕێکخستنەکانی ئاگادارکردنەوەی مۆبایل پاشەکەوت کران.',
-      oneSignalTestTitle: 'ناردنی ئاگادارکردنەوەی تاقیکاری',
+      oneSignalTestTitle: 'تاقیکردنەوەی ئاگادارکردنەوەی گەیاندن',
       oneSignalTestPlaceholder: 'ژمارەی مۆبایلی کڕیار (0750…) یان Firebase UID…',
-      oneSignalTestHint: 'ئاگادارکردنەوەکە دەنێرێت بۆ ئامێری تۆمارکراوی ئەو کڕیارە لە Median APK.',
-      oneSignalTestBtn: 'ناردنی تاقیکاری',
+      oneSignalTestHint: 'بەشێک هەڵبژێرە بۆ پێشبینینی دەقەکەی لەسەر ئەم ئامێرە یان ناردنی تاقیکاری بۆ کڕیارێک لە OneSignal.',
+      oneSignalTestBtn: 'ناردنی ئاگادارکردنەوەی مۆبایل',
       oneSignalTestSending: 'ناردن…',
-      oneSignalTestSent: 'ئاگادارکردنەوەی تاقیکاری بە سەرکەوتوویی نێردرا!',
+      oneSignalTestSent: 'ئاگادارکردنەوەی گەیاندنی تاقیکاری بە سەرکەوتوویی نێردرا!',
       oneSignalTestTargetError: 'تکایە Firebase UID یان ژمارە مۆبایلی کڕیارێکی تۆمارکراو بنووسە.',
       oneSignalNotConfiguredError: 'تکایە سەرەتا OneSignal App ID و REST API Key بنووسە.',
+      oneSignalTestDepartmentLabel: 'بەشی تاقیکردنەوە',
+      oneSignalTestPreviewLabel: 'پێشبینینی ڕاستەوخۆی نامەکە',
+      oneSignalTestLocalBtn: 'تاقیکردنەوە لەسەر ئەم ئامێرە',
+      oneSignalTestLocalSent: 'ئاگادارکردنەوەکە لە ڕێگەی Service Worker لەسەر ئەم ئامێرە نێردرا!',
+      oneSignalTestLocalDenied: 'ڕێگەپێدانی ئاگادارکردنەوە لەم وێبگەڕەدا ڕاگیراوە. تکایە لە ڕێکخستنی وێبگەڕەکەدا چالاکی بکە.',
+      oneSignalTestLocalUnsupported: 'ئەم ئامێرە پشتگیری ئاگادارکردنەوەی وێبگەڕ ناکات.',
+      testDeptGrocery: 'سوپەرمارکێت',
+      testDeptFood: 'چێشتخانە و خواردن',
+      testDeptClothes: 'جلوبەرگ',
+      testDeptCosmetics: 'جوانکاری',
+      testDeptHome: 'کەلوپەلی ماڵ',
+      testDeptElectronics: 'ئەلیکترۆنیات',
+      testDeptMixed: 'تێکەڵ (چەند بەشێک)',
       showKey: 'پیشاندان',
       hideKey: 'شاردنەوە',
       pushBackendChecking: 'پشکنینی سێرڤەری ئاگادارکردنەوە…',
@@ -994,6 +1060,12 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       autoCreateCategoriesNote: 'سيتم إنشاء {count} أقسام مفقودة تلقائياً',
       autoCreateCategoriesStaffNote: 'تم اكتشاف {count} أقسام غير موجودة (سجّل كمالك لإنشائها تلقائياً)',
       driveLinksConvertedNote: 'تم تحويل {count} رابط صورة من Google Drive تلقائياً',
+      departmentLabel: 'القسم الرئيسي *',
+      allDepartments: 'كل الأقسام',
+      generalCategoryOption: 'عام (بدون فئة محددة بعد)',
+      noCategoriesInDeptHint: 'لا توجد فئات في هذا القسم بعد — يمكنك الحفظ مباشرة تحت «عام» أو إضافة فئات من تبويب الأقسام.',
+      restaurantNameLabel: 'اسم المطعم (اختياري)',
+      prepTimeLabel: 'وقت التحضير (مثلاً 20-30 دقيقة)',
     },
     backup: {
       reminderTitle: 'يُوصى بأخذ نسخة Excel الاحتياطية الأسبوعية',
@@ -1019,6 +1091,9 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       loadingDefaults: 'جاري تحميل الأقسام…',
       defaultsAddedMsg: 'تمت إضافة {count} قسماً افتراضياً بنجاح.',
       defaultsAlreadyPresentMsg: 'جميع الأقسام الافتراضية الـ 15 محمّلة بالفعل.',
+      departmentLabel: 'القسم الرئيسي *',
+      allDepartments: 'كل الأقسام',
+      departmentHint: 'اختر أي قسم من الأقسام الـ 6 الرئيسية (سوبرماركت، مطاعم، ملابس، تجميل، المنزل، إلكترونيات) تنتمي إليه هذه الفئة.',
     },
     customers: {
       title: 'العملاء وقائمة الحظر',
@@ -1076,14 +1151,27 @@ export const ADMIN_TRANSLATIONS: Record<Language, AdminDictionary> = {
       oneSignalAutoPushOff: 'متوقف',
       oneSignalSaveBtn: 'حفظ إعدادات OneSignal',
       oneSignalSavedToast: 'تم حفظ إعدادات إشعارات الموبايل بأمان.',
-      oneSignalTestTitle: 'إرسال إشعار تجريبي',
+      oneSignalTestTitle: 'اختبار إشعار التوصيل',
       oneSignalTestPlaceholder: 'رقم هاتف العميل (0750…) أو Firebase UID…',
-      oneSignalTestHint: 'يستهدف جهاز العميل المسجّل عبر Median APK باستخدام External User ID.',
-      oneSignalTestBtn: 'إرسال إشعار تجريبي',
+      oneSignalTestHint: 'اختر أي قسم لمعاينة صياغة الإشعار على هذا الجهاز أو إرسال إشعار تجريبي حقيقي عبر OneSignal.',
+      oneSignalTestBtn: 'إرسال إشعار الموبايل',
       oneSignalTestSending: 'جاري الإرسال…',
-      oneSignalTestSent: 'تم إرسال الإشعار التجريبي بنجاح!',
+      oneSignalTestSent: 'تم إرسال إشعار التوصيل التجريبي بنجاح!',
       oneSignalTestTargetError: 'أدخل Firebase UID صحيحاً أو رقم هاتف عميل مسجّل.',
       oneSignalNotConfiguredError: 'يرجى إدخال OneSignal App ID و REST API Key أولاً.',
+      oneSignalTestDepartmentLabel: 'القسم المطلوب اختباره',
+      oneSignalTestPreviewLabel: 'معاينة فورية للإشعار',
+      oneSignalTestLocalBtn: 'معاينة على هذا الجهاز',
+      oneSignalTestLocalSent: 'تم إرسال إشعار المعاينة على هذا الجهاز عبر Service Worker!',
+      oneSignalTestLocalDenied: 'إذن الإشعارات محظور في هذا المتصفح. يرجى تفعيله من إعدادات المتصفح.',
+      oneSignalTestLocalUnsupported: 'إشعارات المتصفح غير مدعومة على هذا الجهاز.',
+      testDeptGrocery: 'سوبرماركت',
+      testDeptFood: 'مطاعم وأطعمة',
+      testDeptClothes: 'ملابس',
+      testDeptCosmetics: 'تجميل',
+      testDeptHome: 'المنزل',
+      testDeptElectronics: 'إلكترونيات',
+      testDeptMixed: 'متنوع (عدة أقسام)',
       showKey: 'إظهار',
       hideKey: 'إخفاء',
       pushBackendChecking: 'جاري فحص خادم الإشعارات…',

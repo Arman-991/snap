@@ -32,8 +32,19 @@ import {
   isProductOrderable,
   reorderCartItemsFromLiveCatalog,
   resolveLiveCartLines,
+  setCartItemOptions,
   updateCartItems,
 } from '../utils/supermarketLogic';
+
+export interface AddWithOptionsInput {
+  selectedSize?: string;
+  selectedColor?: string;
+  selectedVariant?: string;
+  selectedOptionLabel?: string;
+  selectedAddonIds?: string[];
+  kitchenNote?: string;
+  quantityDelta?: number;
+}
 
 export interface CartContextValue {
   items: CartItem[];
@@ -42,6 +53,7 @@ export interface CartContextValue {
   itemCount: number;
   getQuantity: (productId: string) => number;
   increment: (product: Product) => void;
+  addWithOptions: (product: Product, options: AddWithOptionsInput) => void;
   decrement: (product: Product) => void;
   remove: (productId: string) => void;
   clear: () => void;
@@ -167,6 +179,14 @@ export function CartProvider({
     [commitCart, items]
   );
 
+  const addWithOptions = useCallback(
+    (product: Product, options: AddWithOptionsInput) => {
+      if (!isProductOrderable(product)) return;
+      commitCart(setCartItemOptions(items, product.id, options));
+    },
+    [commitCart, items]
+  );
+
   const decrement = useCallback(
     (product: Product) => {
       const current =
@@ -206,6 +226,7 @@ export function CartProvider({
       itemCount,
       getQuantity,
       increment,
+      addWithOptions,
       decrement,
       remove,
       clear: clearCart,
@@ -213,6 +234,7 @@ export function CartProvider({
       reorderFromItems,
     }),
     [
+      addWithOptions,
       clearCart,
       decrement,
       getQuantity,

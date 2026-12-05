@@ -70,39 +70,56 @@ describe('OneSignal Push Logic', () => {
     assert.ok(en.body.includes('Dara'));
   });
 
-  it('builds Delivered push notifications with order + lifetime savings and omits savings cleanly when 0', () => {
-    const withSavings = buildOrderPushMessage({
+  it('builds department-aware Delivered push notifications and omits savings cleanly when 0', () => {
+    const groceryEn = buildOrderPushMessage({
       status: 'Delivered',
       orderNumber: 'SM-5001',
       customerName: 'Dara',
+      departmentId: 'grocery',
       orderSavings: 3500,
       lifetimeSavings: 14500,
       language: 'en',
     });
-    assert.ok(withSavings.title.includes('Dara'));
-    assert.ok(withSavings.body.includes('3,500'));
-    assert.ok(withSavings.body.includes('14,500'));
+    assert.ok(groceryEn.title.includes('🛒 Your Groceries Arrived!'));
+    assert.ok(groceryEn.body.includes('#SM-5001'));
+    assert.ok(groceryEn.body.includes('3,500'));
 
-    const zeroSavingsKu = buildOrderPushMessage({
+    const clothesKu = buildOrderPushMessage({
       status: 'Delivered',
       orderNumber: 'SM-5002',
       customerName: 'شیرین',
+      departmentId: 'clothes',
       orderSavings: 0,
       lifetimeSavings: 0,
       language: 'ku',
     });
-    assert.ok(zeroSavingsKu.title.includes('شیرین'));
-    assert.ok(!zeroSavingsKu.body.includes('0 د.ع'));
+    assert.ok(clothesKu.title.includes('👕 جلوبەرگەکەت گەیشت!'));
+    assert.ok(clothesKu.body.includes('پیرۆزت بێت'));
+    assert.ok(!clothesKu.body.includes('0 دینار'));
 
-    const onlyLifetimeAr = buildOrderPushMessage({
+    const foodAr = buildOrderPushMessage({
       status: 'Delivered',
       orderNumber: 'SM-5003',
       customerName: 'سارة',
+      departmentId: 'food-restaurants',
       orderSavings: 0,
       lifetimeSavings: 9000,
       language: 'ar',
     });
-    assert.ok(onlyLifetimeAr.body.includes('9,000'));
+    assert.ok(foodAr.title.includes('🍽️ وصل طلبك الساخن!'));
+    assert.ok(foodAr.body.includes('بالعافية وصحتين!'));
+
+    const mixedEn = buildOrderPushMessage({
+      status: 'Delivered',
+      orderNumber: 'SM-5004',
+      customerName: 'Dara',
+      departmentId: 'mixed',
+      orderSavings: 2000,
+      lifetimeSavings: 5000,
+      language: 'en',
+    });
+    assert.ok(mixedEn.title.includes('🎉 Your Order Has Arrived!'));
+    assert.ok(mixedEn.body.includes('Enjoy your purchase!'));
   });
 
   it('builds OneSignal payload using include_subscription_ids when subscriptionId exists, else include_aliases.external_id', () => {
@@ -222,11 +239,12 @@ describe('OneSignal Push Logic', () => {
     assert.equal(unknownPhone.uid, null);
   });
 
-  it('builds localized test push copy for all 3 languages', () => {
+  it('builds localized department-aware test delivered push copy for all 3 languages', () => {
     for (const lang of ['ku', 'ar', 'en'] as const) {
-      const msg = buildTestPushMessage(lang);
-      assert.ok(msg.title.length > 3);
-      assert.ok(msg.body.length > 10);
+      const msg = buildTestPushMessage(lang, 'electronics');
+      assert.ok(msg.title.includes('📱'));
+      assert.ok(msg.body.includes('#SM-1042'));
+      assert.ok(msg.body.includes('2,500'));
     }
   });
 });

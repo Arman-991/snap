@@ -488,3 +488,50 @@ test('weekly backup reminder status and quick add savings helpers behave accurat
   assert.equal(sanitizeSpreadsheetCell('+1234'), "'+1234");
   assert.equal(sanitizeSpreadsheetCell('Normal Name'), 'Normal Name');
 });
+
+test('Excel import & backup preserve departmentId for Food & Restaurants and Clothes items and categories', () => {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['id', 'departmentId', 'categoryId', 'nameKu', 'nameAr', 'nameEn', 'size', 'ourPrice', 'marketPrice'],
+    ['meal-1', 'food-restaurants', 'grills', 'کەباب', 'كباب', 'Erbil Kebab', '1 meal', 8000, 10000],
+    ['shirt-1', 'clothes', 'mens-wear', 'تیشێرت', 'تيشيرت', 'Cotton T-Shirt', 'Size L', 15000, 20000],
+    ['dish-2', 'Restaurants', '', 'شاورما', 'شاورما', 'Chicken Shawarma', '1 wrap', 4500, 6000],
+  ]);
+  XLSX.utils.book_append_sheet(wb, ws, 'Products_Import');
+
+  const bytes = new Uint8Array(XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  const preview = parseExcelOrCsvProducts(bytes, 'multi-dept.xlsx', SAMPLE_CATEGORIES, []);
+
+  assert.equal(preview.skippedCount, 0);
+  assert.equal(preview.newCount, 3);
+
+  const byId = new Map(preview.rows.map((r) => [r.rawId, r.product!]));
+  assert.equal(byId.get('meal-1')?.departmentId, 'food-restaurants');
+  assert.equal(byId.get('meal-1')?.categoryId, 'grills');
+  assert.equal(byId.get('shirt-1')?.departmentId, 'clothes');
+  assert.equal(byId.get('shirt-1')?.categoryId, 'mens-wear');
+  assert.equal(byId.get('dish-2')?.departmentId, 'food-restaurants');
+  assert.equal(byId.get('dish-2')?.categoryId, 'food-restaurants-general');
+
+  const grillsCat = preview.categoriesToAutoCreate.find((c) => c.id === 'grills');
+  const mensCat = preview.categoriesToAutoCreate.find((c) => c.id === 'mens-wear');
+  assert.equal(grillsCat?.departmentId, 'food-restaurants');
+  assert.equal(mensCat?.departmentId, 'clothes');
+
+  // Round-trip through weekly backup export
+  const backup = buildWeeklyBackupWorkbook(
+    [byId.get('meal-1')!, byId.get('shirt-1')!],
+    [],
+    [...SAMPLE_CATEGORIES, ...preview.categoriesToAutoCreate]
+  );
+  const reimported = parseExcelOrCsvProducts(
+    backup.bytes,
+    backup.filename,
+    [...SAMPLE_CATEGORIES, ...preview.categoriesToAutoCreate],
+    []
+  );
+  const reById = new Map(reimported.rows.map((r) => [r.rawId, r.product!]));
+  assert.equal(reById.get('meal-1')?.departmentId, 'food-restaurants');
+  assert.equal(reById.get('shirt-1')?.departmentId, 'clothes');
+});
+

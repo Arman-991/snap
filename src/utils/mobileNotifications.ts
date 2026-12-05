@@ -116,3 +116,65 @@ export async function sendMobileNotification(
     return false;
   }
 }
+
+export interface OrderDeliveredSwPayload {
+  orderId: string;
+  lang: 'ku' | 'ar' | 'en';
+  departmentId?: string;
+  savings?: number;
+  title?: string;
+  body?: string;
+  url?: string;
+}
+
+/**
+ * Dispatches a department-aware delivered notification through the registered
+ * Service Worker (`ORDER_DELIVERED` message), falling back safely to
+ * `sendMobileNotification` if the SW worker is not active yet.
+ */
+export async function sendOrderDeliveredSwNotification(
+  payload: OrderDeliveredSwPayload,
+  fallback?: { title: string; body: string; tag?: string }
+): Promise<boolean> {
+  try {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    ) {
+      return false;
+    }
+
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise<null>((resolve) =>
+            window.setTimeout(() => resolve(null), 2500)
+          ),
+        ]);
+        const targetWorker = navigator.serviceWorker.controller || reg?.active;
+        if (targetWorker && typeof targetWorker.postMessage === 'function') {
+          targetWorker.postMessage({
+            type: 'ORDER_DELIVERED',
+            payload,
+          });
+          return true;
+        }
+      } catch {
+        // Fall through to standard notification fallback
+      }
+    }
+
+    if (fallback) {
+      return await sendMobileNotification(
+        fallback.title,
+        fallback.body,
+        fallback.tag
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}

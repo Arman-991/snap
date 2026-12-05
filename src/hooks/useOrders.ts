@@ -5,7 +5,7 @@ import {
   subscribeToCustomerOrders,
 } from '../services/firestoreService';
 import type {
-  DepartmentId,
+  OrderDepartmentId,
   OrderRecord,
   ResolvedCartLine,
   StoreSettings,
@@ -57,7 +57,7 @@ export function useOrders(uid: string | null, authReady: boolean) {
       profile: UserProfile | null;
       lines: ResolvedCartLine[];
       settings: StoreSettings;
-      departmentId?: DepartmentId;
+      departmentId?: OrderDepartmentId;
     }): Promise<OrderRecord | null> => {
       if (submittingRef.current) return null;
       if (!params.profile) {

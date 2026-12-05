@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../../i18n/format';
-import type { Category, Language, Product } from '../../types/grocery';
+import type { Category, DepartmentId, Language, Product } from '../../types/grocery';
 import {
   applyBulkPricePercent,
   generateProductsCsv,
@@ -24,6 +24,11 @@ import {
   matchesProductSectionFlag,
   type BulkEditRowDraft,
 } from '../../utils/adminLogic';
+import {
+  DEFAULT_DEPARTMENTS_META,
+  getDepartmentLabel,
+  resolveDepartmentId,
+} from '../../utils/departmentsLogic';
 import {
   buildExcelCommitPayload,
   buildProductsExcelTemplateWorkbook,
@@ -73,16 +78,29 @@ function downloadTextFile(filename: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
-function createEmptyProduct(categories: Category[]): Product {
-  const firstCat = categories[0];
+function getDefaultSizeForDepartment(departmentId: DepartmentId): string {
+  if (departmentId === 'food-restaurants') return '1 meal';
+  if (departmentId === 'grocery') return '1 kg';
+  return '1 pc';
+}
+
+function createEmptyProduct(
+  categories: Category[],
+  departmentId: DepartmentId = 'grocery'
+): Product {
+  const deptCategories = categories.filter(
+    (c) => resolveDepartmentId(c.departmentId) === departmentId
+  );
+  const firstCat = deptCategories[0];
   return {
     id: `p-${Date.now().toString(36)}`,
-    categoryId: firstCat?.id ?? 'produce',
+    departmentId,
+    categoryId: firstCat?.id ?? `${departmentId}-general`,
     subcategoryId: firstCat?.subcategories[0]?.id ?? 'general',
     nameKu: '',
     nameAr: '',
     nameEn: '',
-    size: '1 kg',
+    size: getDefaultSizeForDepartment(departmentId),
     ourPrice: 1000,
     marketPrice: 1500,
     marketPriceNote: '',
@@ -94,6 +112,8 @@ function createEmptyProduct(categories: Category[]): Product {
     showInPopular: true,
     isNew: false,
     isActive: true,
+    restaurantName: '',
+    prepTime: '',
   };
 }
 
@@ -112,6 +132,7 @@ export function ProductsTab({
 }: ProductsTabProps) {
   const [mode, setMode] = useState<'table' | 'bulk'>('table');
   const [search, setSearch] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | DepartmentId>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'in' | 'out'>('all');
   const [missingPhotoOnly, setMissingPhotoOnly] = useState(false);
@@ -148,6 +169,28 @@ export function ProductsTab({
   );
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
+  const departmentProductCounts = useMemo(() => {
+    const counts: Record<DepartmentId, number> = {
+      grocery: 0,
+      clothes: 0,
+      cosmetics: 0,
+      home: 0,
+      electronics: 0,
+      'food-restaurants': 0,
+    };
+    for (const prod of products) {
+      counts[resolveDepartmentId(prod.departmentId)] += 1;
+    }
+    return counts;
+  }, [products]);
+
+  const filterDropdownCategories = useMemo(() => {
+    if (departmentFilter === 'all') return categories;
+    return categories.filter(
+      (c) => resolveDepartmentId(c.departmentId) === departmentFilter
+    );
+  }, [categories, departmentFilter]);
+
   const missingPhotoCount = useMemo(
     () => products.filter((p) => isProductMissingPhoto(p)).length,
     [products]
@@ -155,6 +198,12 @@ export function ProductsTab({
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
+      if (
+        departmentFilter !== 'all' &&
+        resolveDepartmentId(p.departmentId) !== departmentFilter
+      ) {
+        return false;
+      }
       if (categoryFilter !== 'all' && p.categoryId !== categoryFilter) return false;
       if (stockFilter === 'in' && !isProductInStock(p)) return false;
       if (stockFilter === 'out' && isProductInStock(p)) return false;
@@ -162,12 +211,32 @@ export function ProductsTab({
       if (search.trim() && !matchesProductSearch(p, search)) return false;
       return true;
     });
-  }, [categoryFilter, missingPhotoOnly, products, search, stockFilter]);
+  }, [categoryFilter, departmentFilter, missingPhotoOnly, products, search, stockFilter]);
+
+  const editingDepartmentId: DepartmentId = resolveDepartmentId(
+    editingProduct?.departmentId
+  );
+
+  const editingDepartmentCategories = useMemo(
+    () =>
+      categories.filter(
+        (c) => resolveDepartmentId(c.departmentId) === editingDepartmentId
+      ),
+    [categories, editingDepartmentId]
+  );
 
   const activeCategoryObj = useMemo(
     () => categories.find((c) => c.id === editingProduct?.categoryId) ?? null,
     [categories, editingProduct?.categoryId]
   );
+
+  const getDeptLabelById = (deptId?: DepartmentId) => {
+    const resolved = resolveDepartmentId(deptId);
+    const meta =
+      DEFAULT_DEPARTMENTS_META.find((d) => d.id === resolved) ??
+      DEFAULT_DEPARTMENTS_META[0];
+    return getDepartmentLabel(meta, language);
+  };
 
   const handleTriggerRowCamera = (product: Product) => {
     if (uploadingRowPhotoId) return;
@@ -227,22 +296,28 @@ export function ProductsTab({
 
   const handleSaveProduct = async () => {
     if (!editingProduct) return;
-    if (
-      !editingProduct.nameKu.trim() ||
-      !editingProduct.nameAr.trim() ||
-      !editingProduct.nameEn.trim() ||
-      !editingProduct.size.trim() ||
-      editingProduct.ourPrice <= 0
-    ) {
-      setFormError('Fill Kurdish, Arabic, English names, pack size, and valid price > 0.');
+    const primaryName =
+      editingProduct.nameKu.trim() ||
+      editingProduct.nameEn.trim() ||
+      editingProduct.nameAr.trim();
+    if (!primaryName || !editingProduct.size.trim() || editingProduct.ourPrice <= 0) {
+      setFormError('Fill at least one product name, pack size, and valid price > 0.');
       return;
     }
 
     setSavingForm(true);
     setFormError(null);
     try {
+      const deptId = resolveDepartmentId(editingProduct.departmentId);
+      const safeCategoryId =
+        editingProduct.categoryId.trim() || `${deptId}-general`;
       const normalizedProduct: Product = {
         ...editingProduct,
+        departmentId: deptId,
+        categoryId: safeCategoryId,
+        nameKu: (editingProduct.nameKu.trim() || primaryName).slice(0, 120),
+        nameAr: (editingProduct.nameAr.trim() || primaryName).slice(0, 120),
+        nameEn: (editingProduct.nameEn.trim() || primaryName).slice(0, 120),
         imageUrl: normalizeExcelImageUrl(editingProduct.imageUrl),
       };
       await saveProductAdmin(actor, normalizedProduct, isCreating);
@@ -424,10 +499,13 @@ export function ProductsTab({
 
           <button
             type="button"
+            data-testid="admin-add-product-btn"
             onClick={() => {
               setIsCreating(true);
               setFormError(null);
-              setEditingProduct(createEmptyProduct(categories));
+              const defaultDept: DepartmentId =
+                departmentFilter === 'all' ? 'grocery' : departmentFilter;
+              setEditingProduct(createEmptyProduct(categories, defaultDept));
             }}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[#15663C] bg-white px-4 text-xs font-semibold text-[#15663C] hover:bg-[#EFF6F2]"
           >
@@ -541,6 +619,64 @@ export function ProductsTab({
         </div>
       </div>
 
+      {/* Main Section / Department Filter Bar */}
+      <div
+        data-testid="products-department-filter-bar"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setDepartmentFilter('all');
+            setCategoryFilter('all');
+          }}
+          className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+            departmentFilter === 'all'
+              ? 'border-[#15663C] bg-[#15663C] text-white'
+              : 'border-[#D4DAD2] bg-white text-[#3F4841] hover:bg-[#F3F5F2]'
+          }`}
+        >
+          <span>{t.products.allDepartments}</span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
+              departmentFilter === 'all'
+                ? 'bg-white/20 text-white'
+                : 'bg-[#EEF1ED] text-[#566058]'
+            }`}
+          >
+            {products.length}
+          </span>
+        </button>
+        {DEFAULT_DEPARTMENTS_META.map((dept) => {
+          const active = departmentFilter === dept.id;
+          return (
+            <button
+              key={dept.id}
+              type="button"
+              data-testid={`prod-dept-filter-${dept.id}`}
+              onClick={() => {
+                setDepartmentFilter(dept.id);
+                setCategoryFilter('all');
+              }}
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                active
+                  ? 'border-[#15663C] bg-[#15663C] text-white'
+                  : 'border-[#D4DAD2] bg-white text-[#3F4841] hover:bg-[#F3F5F2]'
+              }`}
+            >
+              <span>{getDepartmentLabel(dept, language)}</span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
+                  active ? 'bg-white/20 text-white' : 'bg-[#EEF1ED] text-[#566058]'
+                }`}
+              >
+                {departmentProductCounts[dept.id]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Filters Row + Quick "Missing Photo" Chip */}
       <div className="space-y-2.5">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -564,7 +700,7 @@ export function ProductsTab({
             className="min-h-[48px] rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15]"
           >
             <option value="all">All Categories</option>
-            {categories.map((c) => (
+            {filterDropdownCategories.map((c) => (
               <option key={c.id} value={c.id}>
                 {getNameByLang(c, language)}
               </option>
@@ -718,9 +854,14 @@ export function ProductsTab({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#141A15]">
-                            {getNameByLang(p, language)}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-semibold text-[#141A15]">
+                              {getNameByLang(p, language)}
+                            </p>
+                            <span className="shrink-0 rounded bg-[#EBF7F0] px-1.5 py-0.5 text-[10px] font-bold text-[#15663C]">
+                              {getDeptLabelById(p.departmentId)}
+                            </span>
+                          </div>
                           <p className="truncate text-xs text-[#6B756D]">
                             {p.nameEn} · <span className="font-mono">{p.id}</span>
                           </p>
@@ -785,6 +926,7 @@ export function ProductsTab({
                             setFormError(null);
                             setEditingProduct({
                               ...p,
+                              departmentId: resolveDepartmentId(p.departmentId),
                               inStock: isProductInStock(p),
                               showInDeals: matchesProductSectionFlag(p, 'deals'),
                               showInPopular: matchesProductSectionFlag(p, 'popular'),
@@ -980,6 +1122,46 @@ export function ProductsTab({
             )}
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Main Section / Department Selector */}
+              <div className="rounded-xl border border-[#CBE7D5] bg-[#F2FBF5] p-3.5 sm:col-span-2">
+                <label
+                  htmlFor="product-department-select"
+                  className="block text-xs font-bold text-[#115532]"
+                >
+                  {t.products.departmentLabel}
+                </label>
+                <select
+                  id="product-department-select"
+                  data-testid="product-department-select"
+                  value={editingDepartmentId}
+                  onChange={(e) => {
+                    const nextDept = resolveDepartmentId(e.target.value);
+                    const matchingCats = categories.filter(
+                      (c) => resolveDepartmentId(c.departmentId) === nextDept
+                    );
+                    const nextCat = matchingCats[0];
+                    setEditingProduct({
+                      ...editingProduct,
+                      departmentId: nextDept,
+                      categoryId: nextCat?.id ?? `${nextDept}-general`,
+                      subcategoryId: nextCat?.subcategories[0]?.id ?? 'general',
+                    });
+                  }}
+                  className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#BCE0CA] bg-white px-3.5 text-sm font-bold text-[#141A15] focus:border-[#15663C] focus:outline-none"
+                >
+                  {DEFAULT_DEPARTMENTS_META.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {getDepartmentLabel(dept, language)}
+                    </option>
+                  ))}
+                </select>
+                {editingDepartmentCategories.length === 0 && (
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#3F634C]">
+                    {t.products.noCategoriesInDeptHint}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#3F4841]">
                   Name (Kurdish Sorani) *
@@ -996,7 +1178,7 @@ export function ProductsTab({
 
               <div>
                 <label className="block text-xs font-semibold text-[#3F4841]">
-                  Name (Arabic) *
+                  Name (Arabic)
                 </label>
                 <input
                   type="text"
@@ -1010,7 +1192,7 @@ export function ProductsTab({
 
               <div>
                 <label className="block text-xs font-semibold text-[#3F4841]">
-                  Name (English) *
+                  Name (English)
                 </label>
                 <input
                   type="text"
@@ -1024,7 +1206,7 @@ export function ProductsTab({
 
               <div>
                 <label className="block text-xs font-semibold text-[#3F4841]">
-                  Unit / Size (e.g. 1 kg, 500 ml) *
+                  Unit / Size (e.g. 1 kg, 500 ml, Size M, 1 meal) *
                 </label>
                 <input
                   type="text"
@@ -1053,7 +1235,19 @@ export function ProductsTab({
                   }}
                   className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm"
                 >
-                  {categories.map((c) => (
+                  {(editingDepartmentCategories.length === 0 ||
+                    !editingDepartmentCategories.some(
+                      (c) => c.id === editingProduct.categoryId
+                    )) && (
+                    <option
+                      value={
+                        editingProduct.categoryId || `${editingDepartmentId}-general`
+                      }
+                    >
+                      {t.products.generalCategoryOption}
+                    </option>
+                  )}
+                  {editingDepartmentCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {getNameByLang(c, language)}
                     </option>
@@ -1083,6 +1277,46 @@ export function ProductsTab({
                   ))}
                 </select>
               </div>
+
+              {/* Optional Restaurant Details when Food & Restaurants is selected */}
+              {editingDepartmentId === 'food-restaurants' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3F4841]">
+                      {t.products.restaurantNameLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.restaurantName ?? ''}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          restaurantName: e.target.value,
+                        })
+                      }
+                      placeholder="e.g. Kebab Yasin / Erbil Grill"
+                      className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] px-3.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3F4841]">
+                      {t.products.prepTimeLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={editingProduct.prepTime ?? ''}
+                      onChange={(e) =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          prepTime: e.target.value,
+                        })
+                      }
+                      placeholder="20-30 min"
+                      className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] px-3.5 text-sm"
+                    />
+                  </div>
+                </>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#3F4841]">
@@ -1532,6 +1766,9 @@ export function ProductsTab({
         language={language}
         actor={actor}
         categories={categories}
+        defaultDepartmentId={
+          departmentFilter === 'all' ? 'grocery' : departmentFilter
+        }
         onClose={() => setQuickAddOpen(false)}
         onSaved={onRefresh}
       />

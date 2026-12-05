@@ -50,6 +50,7 @@ import type {
   DepartmentOverride,
   DepartmentsSettingsDoc,
   Language,
+  OrderDepartmentId,
   OrderItemSnapshot,
   OrderRecord,
   Product,
@@ -59,7 +60,9 @@ import type {
 } from '../types/grocery';
 import {
   DEPARTMENT_IDS,
+  detectOrderDepartmentFromCart,
   resolveDepartmentId,
+  resolveOrderDepartmentId,
 } from '../utils/departmentsLogic';
 import {
   buildGoogleMapsUrl,
@@ -187,13 +190,32 @@ export function loadCachedCart(): CartItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (entry): entry is CartItem =>
-        Boolean(entry) &&
-        typeof entry.productId === 'string' &&
-        typeof entry.quantity === 'number' &&
-        entry.quantity > 0
-    );
+    return parsed
+      .filter(
+        (entry): entry is CartItem =>
+          Boolean(entry) &&
+          typeof entry.productId === 'string' &&
+          typeof entry.quantity === 'number' &&
+          entry.quantity > 0
+      )
+      .map((entry) => {
+        const addonIds = Array.isArray(entry.selectedAddonIds)
+          ? entry.selectedAddonIds
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+              .map((id) => id.trim().slice(0, 60))
+              .slice(0, 12)
+          : [];
+        const note =
+          typeof entry.kitchenNote === 'string'
+            ? entry.kitchenNote.trim().slice(0, 200)
+            : '';
+        return {
+          productId: entry.productId.slice(0, 80),
+          quantity: Math.max(1, Math.min(50, Math.floor(entry.quantity))),
+          ...(addonIds.length > 0 ? { selectedAddonIds: addonIds } : {}),
+          ...(note ? { kitchenNote: note } : {}),
+        };
+      });
   } catch {
     return [];
   }
@@ -524,6 +546,22 @@ export async function fetchActiveCategories(): Promise<Category[]> {
   return all.filter((cat) => cat.isActive);
 }
 
+function sanitizeProductAddons(raw: unknown): Product['addons'] {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .slice(0, 12)
+    .map((entry, idx) => ({
+      id: typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim().slice(0, 60) : `addon-${idx + 1}`,
+      nameKu: String(entry.nameKu || entry.nameEn || ''),
+      nameAr: String(entry.nameAr || entry.nameEn || ''),
+      nameEn: String(entry.nameEn || entry.nameKu || ''),
+      price: Math.max(0, Number(entry.price || 0)),
+    }))
+    .filter((entry) => entry.nameEn || entry.nameKu || entry.nameAr);
+  return list.length > 0 ? list : undefined;
+}
+
 function mapProductDoc(docSnap: QueryDocumentSnapshot<DocumentData>): Product {
   const d = docSnap.data();
   const section =
@@ -533,6 +571,7 @@ function mapProductDoc(docSnap: QueryDocumentSnapshot<DocumentData>): Product {
     d.section === 'recommended'
       ? d.section
       : 'popular';
+  const addons = sanitizeProductAddons(d.addons);
   return {
     id: docSnap.id,
     categoryId: String(d.categoryId || ''),
@@ -555,6 +594,67 @@ function mapProductDoc(docSnap: QueryDocumentSnapshot<DocumentData>): Product {
     isNew: typeof d.isNew === 'boolean' ? d.isNew : section === 'new',
     isActive: Boolean(d.isActive),
     departmentId: resolveDepartmentId(d.departmentId),
+    ...(typeof d.restaurantName === 'string' && d.restaurantName.trim()
+      ? { restaurantName: d.restaurantName.trim().slice(0, 100) }
+      : {}),
+    ...(typeof d.prepTime === 'string' && d.prepTime.trim()
+      ? { prepTime: d.prepTime.trim().slice(0, 30) }
+      : {}),
+    ...(typeof d.descriptionKu === 'string' && d.descriptionKu.trim()
+      ? { descriptionKu: d.descriptionKu.trim().slice(0, 300) }
+      : {}),
+    ...(typeof d.descriptionAr === 'string' && d.descriptionAr.trim()
+      ? { descriptionAr: d.descriptionAr.trim().slice(0, 300) }
+      : {}),
+    ...(typeof d.descriptionEn === 'string' && d.descriptionEn.trim()
+      ? { descriptionEn: d.descriptionEn.trim().slice(0, 300) }
+      : {}),
+    ...(addons ? { addons } : {}),
+    ...(typeof d.brand === 'string' && d.brand.trim()
+      ? { brand: d.brand.trim().slice(0, 80) }
+      : {}),
+    ...(typeof d.warranty === 'string' && d.warranty.trim()
+      ? { warranty: d.warranty.trim().slice(0, 80) }
+      : {}),
+    ...(Array.isArray(d.sizes)
+      ? {
+          sizes: d.sizes
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 24))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(Array.isArray(d.colors)
+      ? {
+          colors: d.colors
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 32))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(Array.isArray(d.variants)
+      ? {
+          variants: d.variants
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 64))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(typeof d.material === 'string' && d.material.trim()
+      ? { material: d.material.trim().slice(0, 100) }
+      : {}),
+    ...(typeof d.dimensions === 'string' && d.dimensions.trim()
+      ? { dimensions: d.dimensions.trim().slice(0, 80) }
+      : {}),
+    ...(d.isFragile === true ? { isFragile: true } : {}),
+    ...(Array.isArray(d.colorSwatches)
+      ? {
+          colorSwatches: d.colorSwatches
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 40))
+            .slice(0, 8),
+        }
+      : {}),
     createdAt: d.createdAt ? timestampToMs(d.createdAt) : null,
     updatedAt: d.updatedAt ? timestampToMs(d.updatedAt) : null,
   };
@@ -768,10 +868,36 @@ export async function upsertUserProfile(
       ? { lat: Number(profile.gps.lat), lng: Number(profile.gps.lng) }
       : null,
     language: profile.language,
-    cart: profile.cart.slice(0, 60).map((c) => ({
-      productId: c.productId.slice(0, 80),
-      quantity: Math.max(1, Math.min(50, Math.floor(c.quantity))),
-    })),
+    cart: profile.cart.slice(0, 60).map((c) => {
+      const addonIds = Array.isArray(c.selectedAddonIds)
+        ? c.selectedAddonIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim().slice(0, 60))
+            .slice(0, 12)
+        : [];
+      const note =
+        typeof c.kitchenNote === 'string' ? c.kitchenNote.trim().slice(0, 200) : '';
+      const selectedSize =
+        typeof c.selectedSize === 'string' ? c.selectedSize.trim().slice(0, 40) : '';
+      const selectedColor =
+        typeof c.selectedColor === 'string' ? c.selectedColor.trim().slice(0, 40) : '';
+      const selectedVariant =
+        typeof c.selectedVariant === 'string' ? c.selectedVariant.trim().slice(0, 80) : '';
+      const selectedOptionLabel =
+        typeof c.selectedOptionLabel === 'string'
+          ? c.selectedOptionLabel.trim().slice(0, 140)
+          : '';
+      return {
+        productId: c.productId.slice(0, 80),
+        quantity: Math.max(1, Math.min(50, Math.floor(c.quantity))),
+        ...(selectedSize ? { selectedSize } : {}),
+        ...(selectedColor ? { selectedColor } : {}),
+        ...(selectedVariant ? { selectedVariant } : {}),
+        ...(selectedOptionLabel ? { selectedOptionLabel } : {}),
+        ...(addonIds.length > 0 ? { selectedAddonIds: addonIds } : {}),
+        ...(note ? { kitchenNote: note } : {}),
+      };
+    }),
   };
 
   saveCachedProfile(cleanProfile);
@@ -828,10 +954,36 @@ export async function syncCartToUserDoc(
   if (!uid || !auth.currentUser || !hasProfile) return;
 
   try {
-    const cleanCart = cart.slice(0, 60).map((c) => ({
-      productId: c.productId.slice(0, 80),
-      quantity: Math.max(1, Math.min(50, Math.floor(c.quantity))),
-    }));
+    const cleanCart = cart.slice(0, 60).map((c) => {
+      const addonIds = Array.isArray(c.selectedAddonIds)
+        ? c.selectedAddonIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim().slice(0, 60))
+            .slice(0, 12)
+        : [];
+      const note =
+        typeof c.kitchenNote === 'string' ? c.kitchenNote.trim().slice(0, 200) : '';
+      const selectedSize =
+        typeof c.selectedSize === 'string' ? c.selectedSize.trim().slice(0, 40) : '';
+      const selectedColor =
+        typeof c.selectedColor === 'string' ? c.selectedColor.trim().slice(0, 40) : '';
+      const selectedVariant =
+        typeof c.selectedVariant === 'string' ? c.selectedVariant.trim().slice(0, 80) : '';
+      const selectedOptionLabel =
+        typeof c.selectedOptionLabel === 'string'
+          ? c.selectedOptionLabel.trim().slice(0, 140)
+          : '';
+      return {
+        productId: c.productId.slice(0, 80),
+        quantity: Math.max(1, Math.min(50, Math.floor(c.quantity))),
+        ...(selectedSize ? { selectedSize } : {}),
+        ...(selectedColor ? { selectedColor } : {}),
+        ...(selectedVariant ? { selectedVariant } : {}),
+        ...(selectedOptionLabel ? { selectedOptionLabel } : {}),
+        ...(addonIds.length > 0 ? { selectedAddonIds: addonIds } : {}),
+        ...(note ? { kitchenNote: note } : {}),
+      };
+    });
     await updateDoc(doc(db, 'users', uid), {
       cart: cleanCart,
       updatedAt: serverTimestamp(),
@@ -894,10 +1046,13 @@ export async function placeCashOnDeliveryOrder(params: {
   profile: UserProfile;
   lines: ResolvedCartLine[];
   settings: StoreSettings;
-  departmentId?: DepartmentId;
+  departmentId?: OrderDepartmentId;
 }): Promise<OrderRecord> {
   const { uid, profile, lines, settings } = params;
-  const resolvedDept = resolveDepartmentId(params.departmentId);
+  const resolvedDept: OrderDepartmentId =
+    lines.length > 0
+      ? detectOrderDepartmentFromCart(lines)
+      : resolveOrderDepartmentId(params.departmentId);
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new OrderGuardError('OFFLINE');
@@ -1007,6 +1162,34 @@ export async function placeCashOnDeliveryOrder(params: {
     ourPrice: line.product.ourPrice,
     marketPrice: line.product.marketPrice,
     lineTotal: line.lineTotal,
+    ...(line.product.restaurantName
+      ? { restaurantName: line.product.restaurantName.trim().slice(0, 100) }
+      : {}),
+    ...(line.product.brand
+      ? { brand: line.product.brand.trim().slice(0, 80) }
+      : {}),
+    ...(line.product.warranty
+      ? { warranty: line.product.warranty.trim().slice(0, 80) }
+      : {}),
+    ...(line.selectedSize
+      ? { selectedSize: line.selectedSize.trim().slice(0, 40) }
+      : {}),
+    ...(line.selectedColor
+      ? { selectedColor: line.selectedColor.trim().slice(0, 40) }
+      : {}),
+    ...(line.selectedVariant
+      ? { selectedVariant: line.selectedVariant.trim().slice(0, 80) }
+      : {}),
+    ...(line.selectedOptionLabel
+      ? { selectedOptionLabel: line.selectedOptionLabel.trim().slice(0, 140) }
+      : {}),
+    ...(line.selectedAddons && line.selectedAddons.length > 0
+      ? { selectedAddons: line.selectedAddons.slice(0, 12) }
+      : {}),
+    ...(line.kitchenNote && line.kitchenNote.trim()
+      ? { kitchenNote: line.kitchenNote.trim().slice(0, 200) }
+      : {}),
+    ...(line.product.isFragile ? { isFragile: true } : {}),
   }));
 
   const orderPath = `orders/${orderId}`;
@@ -1105,7 +1288,7 @@ function mapOrderDoc(docSnap: QueryDocumentSnapshot<DocumentData>): OrderRecord 
     deliveryFee: Number(d.deliveryFee || 0),
     grandTotal: Number(d.grandTotal || 0),
     status: d.status || 'New',
-    departmentId: resolveDepartmentId(d.departmentId),
+    departmentId: resolveOrderDepartmentId(d.departmentId),
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),
   };

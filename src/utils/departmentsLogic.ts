@@ -3,6 +3,7 @@ import type {
   DepartmentId,
   DepartmentsSettingsDoc,
   Language,
+  OrderDepartmentId,
 } from '../types/grocery';
 
 /**
@@ -80,13 +81,29 @@ export const DEFAULT_DEPARTMENTS_META: readonly DepartmentMeta[] = [
 
 const VALID_DEPARTMENT_SET = new Set<string>(DEPARTMENT_IDS);
 
+export const ORDER_DEPARTMENT_IDS: readonly OrderDepartmentId[] = [
+  'grocery',
+  'food-restaurants',
+  'clothes',
+  'cosmetics',
+  'home',
+  'electronics',
+  'mixed',
+] as const;
+
+const VALID_ORDER_DEPARTMENT_SET = new Set<string>(ORDER_DEPARTMENT_IDS);
+
 export function isDepartmentId(value: unknown): value is DepartmentId {
   return typeof value === 'string' && VALID_DEPARTMENT_SET.has(value);
 }
 
+export function isOrderDepartmentId(value: unknown): value is OrderDepartmentId {
+  return typeof value === 'string' && VALID_ORDER_DEPARTMENT_SET.has(value);
+}
+
 /**
- * Zero-breaking-change fallback: any existing Firestore category, product,
- * or order without a `departmentId` field automatically belongs to `'grocery'`.
+ * Zero-breaking-change fallback: any existing Firestore category or product
+ * without a `departmentId` field automatically belongs to `'grocery'`.
  */
 export function resolveDepartmentId(raw: unknown): DepartmentId {
   if (typeof raw !== 'string') return 'grocery';
@@ -95,6 +112,42 @@ export function resolveDepartmentId(raw: unknown): DepartmentId {
     return normalized as DepartmentId;
   }
   return 'grocery';
+}
+
+/**
+ * Resolves an order's `departmentId` preserving `'mixed'` as well as all 6 departments.
+ * Legacy orders without `departmentId` default to `'grocery'`.
+ */
+export function resolveOrderDepartmentId(raw: unknown): OrderDepartmentId {
+  if (typeof raw !== 'string') return 'grocery';
+  const normalized = raw.trim().toLowerCase();
+  if (VALID_ORDER_DEPARTMENT_SET.has(normalized)) {
+    return normalized as OrderDepartmentId;
+  }
+  return 'grocery';
+}
+
+/**
+ * Automatically detects the order's `departmentId` at checkout from cart items:
+ * - Legacy items without `departmentId` default to `'grocery'`.
+ * - If all items belong to 1 department -> returns that department (e.g. `'clothes'`).
+ * - If items span 2+ distinct departments -> returns `'mixed'`.
+ */
+export function detectOrderDepartmentFromCart(
+  items: ReadonlyArray<{
+    product?: { departmentId?: DepartmentId };
+    departmentId?: DepartmentId;
+  }>
+): OrderDepartmentId {
+  if (!items || items.length === 0) return 'grocery';
+  const unique = new Set<DepartmentId>();
+  for (const item of items) {
+    const rawDept = item.product?.departmentId ?? item.departmentId;
+    unique.add(resolveDepartmentId(rawDept));
+    if (unique.size > 1) return 'mixed';
+  }
+  const [single] = Array.from(unique);
+  return single ?? 'grocery';
 }
 
 export function getDepartmentLabel(
@@ -181,7 +234,7 @@ export function parseInitialDepartmentFromUrl(
   if (dept && isDepartmentId(dept.trim().toLowerCase())) {
     return dept.trim().toLowerCase() as DepartmentId;
   }
-  const view = params.get('view');
+  const view = params.get('view') || params.get('tab');
   if (view === 'orders' || view === 'categories' || view === 'profile') {
     return 'grocery';
   }
@@ -203,4 +256,203 @@ export function getDepartmentFallbackSvgDataUri(deptId: DepartmentId): string {
   const p = palette[deptId] ?? palette.grocery;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" rx="12" fill="${p.bg}"/><path d="${p.glyph}" stroke="${p.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export interface DeptDeliveredTemplateEntry {
+  title: string;
+  closing: string;
+}
+
+/**
+ * Trilingual Order-Delivered templates shared between the React UI
+ * (Delivered Thank-You Popup, Notification Bell, OneSignal Push, Admin Tester)
+ * and `public/sw.js` OS notifications.
+ */
+export const DEPT_DELIVERED_TEMPLATES: Record<
+  OrderDepartmentId,
+  Record<Language, DeptDeliveredTemplateEntry>
+> = {
+  grocery: {
+    ku: {
+      title: '🛒 پێداویستییەکانت گەیشتن! — snap market',
+      closing: 'عافیەتتان بێت و سوپاس بۆ کڕینەکەت!',
+    },
+    ar: {
+      title: '🛒 وصلت مقاضي بيتك! — snap market',
+      closing: 'بالعافية وشكراً لتسوقك معنا!',
+    },
+    en: {
+      title: '🛒 Your Groceries Arrived! — snap market',
+      closing: 'Fresh at your door — thank you for shopping with us!',
+    },
+  },
+  'food-restaurants': {
+    ku: {
+      title: '🍽️ خواردنەکەت بە گەرمی گەیشت! — snap market',
+      closing: 'نۆشی گیانتان بێت!',
+    },
+    ar: {
+      title: '🍽️ وصل طلبك الساخن! — snap market',
+      closing: 'بالعافية وصحتين!',
+    },
+    en: {
+      title: '🍽️ Your Food Has Arrived! — snap market',
+      closing: 'Enjoy your meal!',
+    },
+  },
+  clothes: {
+    ku: {
+      title: '👕 جلوبەرگەکەت گەیشت! — snap market',
+      closing: 'پیرۆزت بێت و بە خۆشی لەبەری بکەیت!',
+    },
+    ar: {
+      title: '👕 وصلت ملابسك! — snap market',
+      closing: 'ملبوس العافية وتتهنى بها!',
+    },
+    en: {
+      title: '👕 Your Clothes Have Arrived! — snap market',
+      closing: 'Wear it in style!',
+    },
+  },
+  cosmetics: {
+    ku: {
+      title: '✨ بەرهەمە جوانکارییەکەت گەیشت! — snap market',
+      closing: 'بە خۆشی بەکاریبهێنە و هەمیشە گەشاوە بیت!',
+    },
+    ar: {
+      title: '✨ وصلت مستحضرات التجميل! — snap market',
+      closing: 'تتهنى بها وبالتألق الدائم!',
+    },
+    en: {
+      title: '✨ Your Beauty Order Arrived! — snap market',
+      closing: 'Enjoy your glow!',
+    },
+  },
+  home: {
+    ku: {
+      title: '🏠 کەلوپەلی ماڵەکەت گەیشت! — snap market',
+      closing: 'ماڵتان ئاوەدان بێت و بە خۆشی بەکاریبهێنن!',
+    },
+    ar: {
+      title: '🏠 وصلت مستلزمات منزلك! — snap market',
+      closing: 'بيتكم عامر وتتهنون بها!',
+    },
+    en: {
+      title: '🏠 Your Home Order Arrived! — snap market',
+      closing: 'Enjoy your upgraded home!',
+    },
+  },
+  electronics: {
+    ku: {
+      title: '📱 ئامێرە ئەلیکترۆنییەکەت گەیشت! — snap market',
+      closing: 'پیرۆزت بێت و بە خۆشی بەکاریبهێنیت!',
+    },
+    ar: {
+      title: '📱 وصل طلبك الإلكتروني! — snap market',
+      closing: 'مبروك وتتهنى باستخدامه!',
+    },
+    en: {
+      title: '📱 Your Tech Order Arrived! — snap market',
+      closing: 'Enjoy your new gear!',
+    },
+  },
+  mixed: {
+    ku: {
+      title: '🎉 داواکارییەکەت گەیشت! — snap market',
+      closing: 'بە خۆشی بەکاریبهێنیت و سوپاس بۆ متمانەکەت!',
+    },
+    ar: {
+      title: '🎉 وصل طلبك! — snap market',
+      closing: 'تتهنى بها وشكراً لثقتك بنا!',
+    },
+    en: {
+      title: '🎉 Your Order Has Arrived! — snap market',
+      closing: 'Enjoy your purchase!',
+    },
+  },
+};
+
+export interface DepartmentDeliveredMessage {
+  departmentId: OrderDepartmentId;
+  title: string;
+  headline: string;
+  body: string;
+  closing: string;
+  dir: 'rtl' | 'ltr';
+  langCode: 'ckb' | 'ar' | 'en';
+  actionLabel: string;
+}
+
+/**
+ * Builds the exact department-aware Order Delivered title and body in Kurdish Sorani (`ku`),
+ * Arabic (`ar`), or English (`en`), matching `public/sw.js` `buildDeliveredMessage`.
+ */
+export function buildDepartmentDeliveredMessage(params: {
+  departmentId?: unknown;
+  lang?: Language;
+  orderId?: string;
+  savings?: number;
+}): DepartmentDeliveredMessage {
+  const lang: Language =
+    params.lang === 'ar' || params.lang === 'en' || params.lang === 'ku'
+      ? params.lang
+      : 'ku';
+  const rawDept =
+    typeof params.departmentId === 'string'
+      ? params.departmentId.trim().toLowerCase()
+      : '';
+  const deptKey: OrderDepartmentId = isOrderDepartmentId(rawDept)
+    ? rawDept
+    : 'mixed';
+  const tpl = DEPT_DELIVERED_TEMPLATES[deptKey][lang];
+  const headline = tpl.title.replace(/\s*—\s*snap market\s*$/i, '').trim();
+  const orderId = (params.orderId || '').trim();
+  const savingsNum = Math.max(0, Math.round(Number(params.savings || 0)));
+  const savings = savingsNum.toLocaleString('en-US');
+
+  if (lang === 'ar') {
+    return {
+      departmentId: deptKey,
+      title: tpl.title,
+      headline,
+      body:
+        savingsNum > 0
+          ? `تم توصيل طلبك #${orderId} بنجاح. وفّرت ${savings} د.ع 💚 ${tpl.closing}`
+          : `تم توصيل طلبك #${orderId} بنجاح 💚 ${tpl.closing}`,
+      closing: tpl.closing,
+      dir: 'rtl',
+      langCode: 'ar',
+      actionLabel: 'عرض الطلب',
+    };
+  }
+
+  if (lang === 'en') {
+    return {
+      departmentId: deptKey,
+      title: tpl.title,
+      headline,
+      body:
+        savingsNum > 0
+          ? `Order #${orderId} has been delivered! You saved ${savings} IQD 💚 ${tpl.closing}`
+          : `Order #${orderId} has been delivered 💚 ${tpl.closing}`,
+      closing: tpl.closing,
+      dir: 'ltr',
+      langCode: 'en',
+      actionLabel: 'View Order',
+    };
+  }
+
+  return {
+    departmentId: deptKey,
+    title: tpl.title,
+    headline,
+    body:
+      savingsNum > 0
+        ? `داواکاری #${orderId} بە سەلامەتی گەیشت. ${savings} دینارت پاشەکەوت کرد 💚 ${tpl.closing}`
+        : `داواکاری #${orderId} بە سەلامەتی گەیشت 💚 ${tpl.closing}`,
+    closing: tpl.closing,
+    dir: 'rtl',
+    langCode: 'ckb',
+    actionLabel: 'بینینی داواکاری',
+  };
 }

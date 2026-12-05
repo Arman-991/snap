@@ -3,13 +3,15 @@ import { createPortal } from 'react-dom';
 import { CheckCircle2, Heart, ShoppingBag, X } from 'lucide-react';
 import { formatIqd } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
-import type { Language } from '../types/grocery';
+import type { Language, OrderDepartmentId } from '../types/grocery';
+import { buildDepartmentDeliveredMessage } from '../utils/departmentsLogic';
 import { formatDeliveredThankYouTemplate } from '../utils/supermarketLogic';
 
 export interface DeliveredThankYouPayload {
   orderId: string;
   orderNumber: string;
   customerName?: string;
+  departmentId?: OrderDepartmentId;
   orderSavings: number;
   lifetimeSavings: number;
   deliveredOrderCount: number;
@@ -53,24 +55,19 @@ export function DeliveredThankYouModal({
     lifetimeSavings,
   };
 
-  const formattedTitle = formatDeliveredThankYouTemplate(
-    t.retention.thankYouTitle,
-    templateParams
-  );
+  const deptMsg = buildDepartmentDeliveredMessage({
+    departmentId: payload.departmentId || 'grocery',
+    lang: language,
+    orderId: payload.orderNumber,
+    savings: orderSavings,
+  });
 
-  // Use Owner CMS override when configured; otherwise adapt warmly if orderSavings === 0
-  const bodyTemplate = hasCustomBodyOverride
-    ? t.retention.thankYouBody
-    : orderSavings > 0
-      ? t.retention.thankYouBody
-      : lifetimeSavings > 0
-        ? t.retention.thankYouBodyNoOrderSavings
-        : t.retention.thankYouBodySimple;
+  const formattedTitle = deptMsg.headline;
 
-  const formattedBody = formatDeliveredThankYouTemplate(
-    bodyTemplate,
-    templateParams
-  );
+  // Use Owner CMS override when explicitly configured; otherwise use the exact department-aware message
+  const formattedBody = hasCustomBodyOverride
+    ? formatDeliveredThankYouTemplate(t.retention.thankYouBody, templateParams)
+    : deptMsg.body;
 
   const showAnySavingsPill = orderSavings > 0 || lifetimeSavings > 0;
 

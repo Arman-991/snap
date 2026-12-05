@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { FALLBACK_CATEGORY_PHOTO } from '../../data/defaultCategories';
 import { getNameByLang } from '../../i18n/format';
-import type { Category, Language, Subcategory } from '../../types/grocery';
+import type { Category, DepartmentId, Language, Subcategory } from '../../types/grocery';
+import {
+  DEFAULT_DEPARTMENTS_META,
+  getDepartmentLabel,
+  resolveDepartmentId,
+} from '../../utils/departmentsLogic';
 import { compressImageFileToDataUrl } from '../../utils/imageCompress';
 import { resolveCategoryPhotoSrc } from '../../utils/supermarketLogic';
 import type { AdminDictionary } from '../i18n/adminTranslations';
@@ -49,6 +54,37 @@ export function CategoriesTab({
   const [saving, setSaving] = useState(false);
   const [seedingDefaults, setSeedingDefaults] = useState(false);
   const [seedNotice, setSeedNotice] = useState<string | null>(null);
+  const [departmentFilter, setDepartmentFilter] = useState<'all' | DepartmentId>('all');
+
+  const departmentCounts = useMemo(() => {
+    const counts: Record<DepartmentId, number> = {
+      grocery: 0,
+      clothes: 0,
+      cosmetics: 0,
+      home: 0,
+      electronics: 0,
+      'food-restaurants': 0,
+    };
+    for (const cat of categories) {
+      counts[resolveDepartmentId(cat.departmentId)] += 1;
+    }
+    return counts;
+  }, [categories]);
+
+  const visibleCategories = useMemo(() => {
+    if (departmentFilter === 'all') return categories;
+    return categories.filter(
+      (cat) => resolveDepartmentId(cat.departmentId) === departmentFilter
+    );
+  }, [categories, departmentFilter]);
+
+  const getDeptLabelById = (deptId?: DepartmentId) => {
+    const resolved = resolveDepartmentId(deptId);
+    const meta =
+      DEFAULT_DEPARTMENTS_META.find((d) => d.id === resolved) ??
+      DEFAULT_DEPARTMENTS_META[0];
+    return getDepartmentLabel(meta, language);
+  };
 
   const handleLoadDefaultCategories = async () => {
     if (seedingDefaults) return;
@@ -72,12 +108,18 @@ export function CategoriesTab({
     }
   };
 
-  const handleMove = async (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= categories.length) return;
+  const handleMove = async (visibleIndex: number, delta: -1 | 1) => {
+    const targetVisibleIndex = visibleIndex + delta;
+    if (targetVisibleIndex < 0 || targetVisibleIndex >= visibleCategories.length) return;
+    const movingCat = visibleCategories[visibleIndex];
+    const swapCat = visibleCategories[targetVisibleIndex];
+    const fromFullIdx = categories.findIndex((c) => c.id === movingCat.id);
+    const toFullIdx = categories.findIndex((c) => c.id === swapCat.id);
+    if (fromFullIdx < 0 || toFullIdx < 0) return;
+
     const next = [...categories];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
+    const [moved] = next.splice(fromFullIdx, 1);
+    next.splice(toFullIdx, 0, moved);
     await reorderCategoriesAdmin(actor, next);
     await onRefresh();
   };
@@ -88,12 +130,22 @@ export function CategoriesTab({
   };
 
   const handleSave = async () => {
-    if (!editing || !editing.nameKu.trim() || !editing.nameAr.trim() || !editing.nameEn.trim()) {
-      return;
-    }
+    if (!editing) return;
+    const primaryName =
+      editing.nameKu.trim() || editing.nameEn.trim() || editing.nameAr.trim();
+    if (!primaryName) return;
+
+    const normalizedCategory: Category = {
+      ...editing,
+      nameKu: (editing.nameKu.trim() || primaryName).slice(0, 80),
+      nameAr: (editing.nameAr.trim() || primaryName).slice(0, 80),
+      nameEn: (editing.nameEn.trim() || primaryName).slice(0, 80),
+      departmentId: resolveDepartmentId(editing.departmentId),
+    };
+
     setSaving(true);
     try {
-      await saveCategoryAdmin(actor, editing, isCreating);
+      await saveCategoryAdmin(actor, normalizedCategory, isCreating);
       setEditing(null);
       await onRefresh();
     } finally {
@@ -150,6 +202,7 @@ export function CategoriesTab({
 
           <button
             type="button"
+            data-testid="admin-add-category-btn"
             onClick={() => {
               setIsCreating(true);
               setEditing({
@@ -162,6 +215,7 @@ export function CategoriesTab({
                 subcategories: [],
                 sortOrder: categories.length + 1,
                 isActive: true,
+                departmentId: departmentFilter === 'all' ? 'grocery' : departmentFilter,
               });
             }}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#15663C] px-4 text-xs font-semibold text-white hover:bg-[#105230]"
@@ -170,6 +224,58 @@ export function CategoriesTab({
             <span>{t.categories.addCategory}</span>
           </button>
         </div>
+      </div>
+
+      {/* Main Section / Department Filter Bar */}
+      <div
+        data-testid="categories-department-filter-bar"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <button
+          type="button"
+          onClick={() => setDepartmentFilter('all')}
+          className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+            departmentFilter === 'all'
+              ? 'border-[#15663C] bg-[#15663C] text-white'
+              : 'border-[#D4DAD2] bg-white text-[#3F4841] hover:bg-[#F3F5F2]'
+          }`}
+        >
+          <span>{t.categories.allDepartments}</span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
+              departmentFilter === 'all'
+                ? 'bg-white/20 text-white'
+                : 'bg-[#EEF1ED] text-[#566058]'
+            }`}
+          >
+            {categories.length}
+          </span>
+        </button>
+        {DEFAULT_DEPARTMENTS_META.map((dept) => {
+          const active = departmentFilter === dept.id;
+          return (
+            <button
+              key={dept.id}
+              type="button"
+              data-testid={`cat-dept-filter-${dept.id}`}
+              onClick={() => setDepartmentFilter(dept.id)}
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                active
+                  ? 'border-[#15663C] bg-[#15663C] text-white'
+                  : 'border-[#D4DAD2] bg-white text-[#3F4841] hover:bg-[#F3F5F2]'
+              }`}
+            >
+              <span>{getDepartmentLabel(dept, language)}</span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
+                  active ? 'bg-white/20 text-white' : 'bg-[#EEF1ED] text-[#566058]'
+                }`}
+              >
+                {departmentCounts[dept.id]}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {seedNotice && (
@@ -198,12 +304,12 @@ export function CategoriesTab({
           <div className="p-8 text-center text-sm text-[#616B63]">
             {t.common.loading}
           </div>
-        ) : categories.length === 0 ? (
+        ) : visibleCategories.length === 0 ? (
           <div className="p-8 text-center text-sm text-[#616B63]">
             {t.common.empty}
           </div>
         ) : (
-          categories.map((cat, idx) => (
+          visibleCategories.map((cat, idx) => (
             <div
               key={cat.id}
               className="flex flex-wrap items-center justify-between gap-3 p-4"
@@ -223,14 +329,19 @@ export function CategoriesTab({
                   />
                 </div>
                 <div>
-                  <p className="font-display text-sm font-bold text-[#141A15]">
-                    {getNameByLang(cat, language)}{' '}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-display text-sm font-bold text-[#141A15]">
+                      {getNameByLang(cat, language)}
+                    </p>
+                    <span className="rounded-md bg-[#EBF7F0] px-2 py-0.5 text-[11px] font-bold text-[#15663C]">
+                      {getDeptLabelById(cat.departmentId)}
+                    </span>
                     {!cat.isActive && (
                       <span className="text-xs font-semibold text-[#B42318]">
                         ({t.common.hidden})
                       </span>
                     )}
-                  </p>
+                  </div>
                   <p className="text-xs text-[#616B63]">
                     {cat.nameKu} · {cat.nameAr} · {cat.nameEn} ({cat.subcategories.length}{' '}
                     {t.categories.subcategories})
@@ -250,7 +361,7 @@ export function CategoriesTab({
                 </button>
                 <button
                   type="button"
-                  disabled={idx === categories.length - 1}
+                  disabled={idx === visibleCategories.length - 1}
                   onClick={() => void handleMove(idx, 1)}
                   aria-label={t.common.moveDown}
                   className="flex h-12 w-12 items-center justify-center rounded-xl text-[#4E5750] hover:bg-[#ECEFEA] disabled:opacity-30"
@@ -273,7 +384,11 @@ export function CategoriesTab({
                   type="button"
                   onClick={() => {
                     setIsCreating(false);
-                    setEditing({ ...cat, subcategories: [...cat.subcategories] });
+                    setEditing({
+                      ...cat,
+                      departmentId: resolveDepartmentId(cat.departmentId),
+                      subcategories: [...cat.subcategories],
+                    });
                   }}
                   aria-label={t.common.edit}
                   className="flex h-12 w-12 items-center justify-center rounded-xl text-[#4E5750] hover:bg-[#ECEFEA]"
@@ -320,6 +435,37 @@ export function CategoriesTab({
             </div>
 
             <div className="mt-4 space-y-4">
+              {/* Main Section / Department Selector */}
+              <div className="rounded-xl border border-[#CBE7D5] bg-[#F2FBF5] p-3.5">
+                <label
+                  htmlFor="category-department-select"
+                  className="block text-xs font-bold text-[#115532]"
+                >
+                  {t.categories.departmentLabel}
+                </label>
+                <select
+                  id="category-department-select"
+                  data-testid="category-department-select"
+                  value={resolveDepartmentId(editing.departmentId)}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      departmentId: resolveDepartmentId(e.target.value),
+                    })
+                  }
+                  className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#BCE0CA] bg-white px-3.5 text-sm font-bold text-[#141A15] focus:border-[#15663C] focus:outline-none"
+                >
+                  {DEFAULT_DEPARTMENTS_META.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {getDepartmentLabel(dept, language)}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[#3F634C]">
+                  {t.categories.departmentHint}
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#3F4841]">

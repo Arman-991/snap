@@ -32,6 +32,9 @@ import type {
   BlockedPhoneRecord,
   Category,
   CmsTranslationsDoc,
+  DepartmentId,
+  DepartmentOverride,
+  DepartmentsSettingsDoc,
   ExcelBackupStatus,
   OrderAdminNote,
   OrderRecord,
@@ -41,6 +44,10 @@ import type {
   UserProfile,
 } from '../../types/grocery';
 import { DEFAULT_15_CATEGORIES } from '../../data/defaultCategories';
+import {
+  resolveDepartmentId,
+  resolveOrderDepartmentId,
+} from '../../utils/departmentsLogic';
 import {
   cartOverlapsOrder,
   findMissingDefaultCategories,
@@ -122,9 +129,29 @@ function mapOrder(snap: QueryDocumentSnapshot<DocumentData>): OrderRecord {
     deliveryFee: Number(d.deliveryFee || 0),
     grandTotal: Number(d.grandTotal || 0),
     status: (d.status as OrderStatus) || 'New',
+    departmentId: resolveOrderDepartmentId(d.departmentId),
     createdAtMs: tsToMs(d.createdAt),
     updatedAtMs: tsToMs(d.updatedAt),
   };
+}
+
+function sanitizeAdminProductAddons(raw: unknown): Product['addons'] {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .slice(0, 12)
+    .map((entry, idx) => ({
+      id:
+        typeof entry.id === 'string' && entry.id.trim()
+          ? entry.id.trim().slice(0, 60)
+          : `addon-${idx + 1}`,
+      nameKu: String(entry.nameKu || entry.nameEn || ''),
+      nameAr: String(entry.nameAr || entry.nameEn || ''),
+      nameEn: String(entry.nameEn || entry.nameKu || ''),
+      price: Math.max(0, Number(entry.price || 0)),
+    }))
+    .filter((entry) => entry.nameEn || entry.nameKu || entry.nameAr);
+  return list.length > 0 ? list : undefined;
 }
 
 function mapProduct(snap: QueryDocumentSnapshot<DocumentData>): Product {
@@ -136,6 +163,12 @@ function mapProduct(snap: QueryDocumentSnapshot<DocumentData>): Product {
     d.section === 'recommended'
       ? d.section
       : 'popular';
+  const addons = sanitizeAdminProductAddons(d.addons);
+  const colorSwatches = Array.isArray(d.colorSwatches)
+    ? d.colorSwatches
+        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+        .slice(0, 10)
+    : undefined;
   return {
     id: snap.id,
     categoryId: String(d.categoryId || ''),
@@ -157,6 +190,61 @@ function mapProduct(snap: QueryDocumentSnapshot<DocumentData>): Product {
       typeof d.showInPopular === 'boolean' ? d.showInPopular : section === 'popular',
     isNew: typeof d.isNew === 'boolean' ? d.isNew : section === 'new',
     isActive: Boolean(d.isActive),
+    departmentId: resolveDepartmentId(d.departmentId),
+    ...(typeof d.restaurantName === 'string' && d.restaurantName.trim()
+      ? { restaurantName: d.restaurantName.trim().slice(0, 100) }
+      : {}),
+    ...(typeof d.prepTime === 'string' && d.prepTime.trim()
+      ? { prepTime: d.prepTime.trim().slice(0, 30) }
+      : {}),
+    ...(typeof d.descriptionKu === 'string' && d.descriptionKu.trim()
+      ? { descriptionKu: d.descriptionKu.trim().slice(0, 300) }
+      : {}),
+    ...(typeof d.descriptionAr === 'string' && d.descriptionAr.trim()
+      ? { descriptionAr: d.descriptionAr.trim().slice(0, 300) }
+      : {}),
+    ...(typeof d.descriptionEn === 'string' && d.descriptionEn.trim()
+      ? { descriptionEn: d.descriptionEn.trim().slice(0, 300) }
+      : {}),
+    ...(addons ? { addons } : {}),
+    ...(typeof d.brand === 'string' && d.brand.trim()
+      ? { brand: d.brand.trim().slice(0, 80) }
+      : {}),
+    ...(typeof d.warranty === 'string' && d.warranty.trim()
+      ? { warranty: d.warranty.trim().slice(0, 80) }
+      : {}),
+    ...(Array.isArray(d.sizes)
+      ? {
+          sizes: d.sizes
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 24))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(Array.isArray(d.colors)
+      ? {
+          colors: d.colors
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 32))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(Array.isArray(d.variants)
+      ? {
+          variants: d.variants
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .map((s) => s.trim().slice(0, 64))
+            .slice(0, 12),
+        }
+      : {}),
+    ...(typeof d.material === 'string' && d.material.trim()
+      ? { material: d.material.trim().slice(0, 100) }
+      : {}),
+    ...(typeof d.dimensions === 'string' && d.dimensions.trim()
+      ? { dimensions: d.dimensions.trim().slice(0, 80) }
+      : {}),
+    ...(d.isFragile === true ? { isFragile: true } : {}),
+    ...(colorSwatches && colorSwatches.length > 0 ? { colorSwatches } : {}),
     createdAt: d.createdAt ? tsToMs(d.createdAt) : null,
     updatedAt: d.updatedAt ? tsToMs(d.updatedAt) : null,
   };
@@ -330,10 +418,14 @@ function buildProductWritePayload(product: Product, includeCreatedAt: boolean) {
       : product.showInPopular
         ? 'popular'
         : product.section || 'recommended';
+  const departmentId = resolveDepartmentId(product.departmentId);
+  const safeCategoryId =
+    product.categoryId.trim().replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64) ||
+    `${departmentId}-general`;
 
   const base: Record<string, unknown> = {
     id: product.id.trim().slice(0, 80),
-    categoryId: product.categoryId.trim().slice(0, 64),
+    categoryId: safeCategoryId,
     subcategoryId: (product.subcategoryId || 'general').trim().slice(0, 64),
     nameKu: product.nameKu.trim().slice(0, 120),
     nameAr: product.nameAr.trim().slice(0, 120),
@@ -350,8 +442,41 @@ function buildProductWritePayload(product: Product, includeCreatedAt: boolean) {
     showInPopular: Boolean(product.showInPopular),
     isNew: Boolean(product.isNew),
     isActive: Boolean(product.isActive),
+    departmentId,
     updatedAt: serverTimestamp(),
   };
+
+  if (typeof product.restaurantName === 'string' && product.restaurantName.trim()) {
+    base.restaurantName = product.restaurantName.trim().slice(0, 100);
+  }
+  if (typeof product.prepTime === 'string' && product.prepTime.trim()) {
+    base.prepTime = product.prepTime.trim().slice(0, 30);
+  }
+  if (typeof product.descriptionKu === 'string' && product.descriptionKu.trim()) {
+    base.descriptionKu = product.descriptionKu.trim().slice(0, 300);
+  }
+  if (typeof product.descriptionAr === 'string' && product.descriptionAr.trim()) {
+    base.descriptionAr = product.descriptionAr.trim().slice(0, 300);
+  }
+  if (typeof product.descriptionEn === 'string' && product.descriptionEn.trim()) {
+    base.descriptionEn = product.descriptionEn.trim().slice(0, 300);
+  }
+  if (Array.isArray(product.addons) && product.addons.length > 0) {
+    base.addons = product.addons.slice(0, 12);
+  }
+  if (typeof product.material === 'string' && product.material.trim()) {
+    base.material = product.material.trim().slice(0, 100);
+  }
+  if (typeof product.dimensions === 'string' && product.dimensions.trim()) {
+    base.dimensions = product.dimensions.trim().slice(0, 80);
+  }
+  if (typeof product.isFragile === 'boolean') {
+    base.isFragile = product.isFragile;
+  }
+  if (Array.isArray(product.colorSwatches) && product.colorSwatches.length > 0) {
+    base.colorSwatches = product.colorSwatches.slice(0, 10);
+  }
+
   if (includeCreatedAt) {
     base.createdAt = serverTimestamp();
   }
@@ -365,6 +490,7 @@ export async function saveProductAdmin(
 ): Promise<void> {
   const ref = doc(db, 'products', product.id);
   const path = `products/${product.id}`;
+  const departmentId = resolveDepartmentId(product.departmentId);
   try {
     if (isNewRecord) {
       await setDoc(ref, buildProductWritePayload(product, true));
@@ -381,8 +507,9 @@ export async function saveProductAdmin(
       isNewRecord ? 'CREATE_PRODUCT' : 'UPDATE_PRODUCT',
       'products',
       product.id,
-      `${isNewRecord ? 'Added' : 'Updated'} product ${product.nameEn} (${product.ourPrice} IQD)`,
+      `${isNewRecord ? 'Added' : 'Updated'} product ${product.nameEn} (${product.ourPrice} IQD) in ${departmentId}`,
       {
+        departmentId,
         ourPrice: product.ourPrice,
         marketPrice: product.marketPrice,
         inStock: product.inStock !== false,
@@ -545,6 +672,7 @@ export async function fetchAllCategoriesAdmin(): Promise<Category[]> {
           subcategories: Array.isArray(d.subcategories) ? d.subcategories : [],
           sortOrder: Number(d.sortOrder || 0),
           isActive: Boolean(d.isActive),
+          departmentId: resolveDepartmentId(d.departmentId),
         };
       })
       .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -566,6 +694,7 @@ function buildCategoryPayload(category: Category, sortOrderOverride?: number) {
       Math.min(1000, Math.round(sortOrderOverride ?? category.sortOrder))
     ),
     isActive: Boolean(category.isActive),
+    departmentId: resolveDepartmentId(category.departmentId),
   };
   if (typeof category.imageUrl === 'string') {
     payload.imageUrl = category.imageUrl.trim().slice(0, 90000);
@@ -579,6 +708,7 @@ export async function saveCategoryAdmin(
   isNew: boolean
 ): Promise<void> {
   const path = `categories/${category.id}`;
+  const departmentId = resolveDepartmentId(category.departmentId);
   try {
     await setDoc(doc(db, 'categories', category.id), buildCategoryPayload(category));
     await logAdminAction(
@@ -586,7 +716,8 @@ export async function saveCategoryAdmin(
       isNew ? 'CREATE_CATEGORY' : 'UPDATE_CATEGORY',
       'categories',
       category.id,
-      `${isNew ? 'Created' : 'Updated'} category ${category.nameEn}`
+      `${isNew ? 'Created' : 'Updated'} category ${category.nameEn} in ${departmentId}`,
+      { departmentId }
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -845,6 +976,42 @@ export async function saveStoreSettingsAdmin(
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'settings/store');
+  }
+}
+
+export async function saveDepartmentsSettingsAdmin(
+  actor: AdminActor,
+  departments: Partial<Record<DepartmentId, DepartmentOverride>>
+): Promise<void> {
+  try {
+    const cleanMap: Partial<Record<DepartmentId, DepartmentOverride>> = {};
+    for (const [key, entry] of Object.entries(departments) as Array<
+      [DepartmentId, DepartmentOverride | undefined]
+    >) {
+      if (!entry) continue;
+      const cleanEntry: DepartmentOverride = {};
+      if (typeof entry.isActive === 'boolean') {
+        cleanEntry.isActive = entry.isActive;
+      }
+      if (typeof entry.imageUrl === 'string' && entry.imageUrl.trim()) {
+        cleanEntry.imageUrl = entry.imageUrl.trim().slice(0, 90000);
+      }
+      cleanMap[key] = cleanEntry;
+    }
+    await setDoc(doc(db, 'settings', 'departments'), {
+      departments: cleanMap,
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction(
+      actor,
+      'UPDATE_DEPARTMENTS_SETTINGS',
+      'settings',
+      'departments',
+      'Updated Radial Launch Hub department visibility settings',
+      cleanMap as Record<string, unknown>
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'settings/departments');
   }
 }
 

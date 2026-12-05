@@ -15,6 +15,8 @@ interface CategoryHorizontalSliderProps {
   lowBandwidthMode?: boolean;
   onSelectCategory: (categoryId: string) => void;
   onOpenCategoriesGrid?: () => void;
+  titleOverride?: string;
+  forYouLabelOverride?: string;
 }
 
 function ForYouTileArt() {
@@ -172,6 +174,8 @@ export function CategoryHorizontalSlider({
   lowBandwidthMode = false,
   onSelectCategory,
   onOpenCategoriesGrid,
+  titleOverride,
+  forYouLabelOverride,
 }: CategoryHorizontalSliderProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -251,7 +255,7 @@ export function CategoryHorizontalSlider({
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="shrink-0 font-display text-[15px] font-extrabold text-[#141A15] whitespace-nowrap">
-            {t.categoriesPage.shopByCategoriesTitle}
+            {titleOverride || t.categoriesPage.shopByCategoriesTitle}
           </h2>
 
           {hasOverflow && (
@@ -323,7 +327,7 @@ export function CategoryHorizontalSlider({
                 isForYouActive ? 'text-green-700' : 'text-gray-800'
               }`}
             >
-              {t.categoriesPage.forYouTitle}
+              {forYouLabelOverride || t.categoriesPage.forYouTitle}
             </span>
           </button>
 

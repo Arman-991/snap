@@ -98,6 +98,11 @@ export interface TranslationDictionary {
     removeFavorite: string;
     orderedBefore: string;
     orderedTimes: string;
+    materialLabel: string;
+    dimensionsLabel: string;
+    colorsLabel: string;
+    fragileDeliveryBadge: string;
+    fragileDeliveryHint: string;
   };
   cart: {
     title: string;
@@ -265,6 +270,12 @@ export interface TranslationDictionary {
     departmentSearchPlaceholder: string;
     departmentClosedBadge: string;
   };
+  homeDept: {
+    searchPlaceholder: string;
+    allHomeItems: string;
+    emptyTitle: string;
+    emptyBody: string;
+  };
   footer: {
     tagline: string;
     copyright: string;
@@ -388,6 +399,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       removeFavorite: 'لابردن لە دڵخوازەکان',
       orderedBefore: 'پێشتر کڕدراوە',
       orderedTimes: '{count}× کڕدراوە',
+      materialLabel: 'ماددە / کوالێتی',
+      dimensionsLabel: 'قەبارە / ئەندازە',
+      colorsLabel: 'ڕەنگە بەردەستەکان',
+      fragileDeliveryBadge: 'گەیاندنی بە وریایی (شکێنەر)',
+      fragileDeliveryHint: 'بە پارێزگاری تایبەت و بە وریایی دەگەیەنرێتە بەر دەرگا.',
     },
     cart: {
       title: 'سەبەتەی کڕین',
@@ -576,6 +592,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       departmentSearchPlaceholder: 'گەڕان لەم بەشەدا…',
       departmentClosedBadge: 'بەم زووانە',
     },
+    homeDept: {
+      searchPlaceholder: 'گەڕان بۆ کەلوپەلی ماڵ، چێشتخانە، پێخەف…',
+      allHomeItems: 'هەموو کەلوپەلی ماڵ',
+      emptyTitle: 'هیچ کەلوپەلێکی ماڵ نەدۆزرایەوە',
+      emptyBody: 'وشەیەکی تر بنووسە یان پۆلێکی تر هەڵبژێرە.',
+    },
     footer: {
       tagline: 'سوپەرمارکێتی ڕۆژانەی هەولێر بە نرخی گونجاو و پارەدان لە کاتی گەیشتن.',
       copyright: '© ٢٠٢٦ بازاڕ فرێش',
@@ -685,6 +707,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       removeFavorite: 'إزالة من المفضلة',
       orderedBefore: 'طُلب سابقاً',
       orderedTimes: 'طُلب {count} مرات',
+      materialLabel: 'الخامة / المادة',
+      dimensionsLabel: 'الأبعاد / المقاس',
+      colorsLabel: 'الألوان المتوفرة',
+      fragileDeliveryBadge: 'توصيل بعناية (قابل للكسر)',
+      fragileDeliveryHint: 'يُغلّف بعناية فائقة لتوصيل آمن إلى باب منزلك.',
     },
     cart: {
       title: 'سلة التسوق',
@@ -873,6 +900,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       departmentSearchPlaceholder: 'ابحث في هذا القسم…',
       departmentClosedBadge: 'قريباً',
     },
+    homeDept: {
+      searchPlaceholder: 'ابحث عن أدوات المطبخ، الشاي، المفروشات…',
+      allHomeItems: 'كل مستلزمات المنزل',
+      emptyTitle: 'لم يتم العثور على مستلزمات منزلية',
+      emptyBody: 'جرّب كلمة بحث أخرى أو اختر قسماً آخر.',
+    },
     footer: {
       tagline: 'سوبرماركت أربيل اليومي بأسعار أقل من السوق والدفع عند الاستلام.',
       copyright: '© 2026 بازار فريش',
@@ -982,6 +1015,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       removeFavorite: 'Remove from favorites',
       orderedBefore: 'Ordered before',
       orderedTimes: 'Ordered {count}x',
+      materialLabel: 'Material',
+      dimensionsLabel: 'Dimensions',
+      colorsLabel: 'Available colors',
+      fragileDeliveryBadge: 'Careful Fragile Delivery',
+      fragileDeliveryHint: 'Packed securely and handled with extra care during delivery.',
     },
     cart: {
       title: 'Your basket',
@@ -1169,6 +1207,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
       backToAllDepartments: 'Back to All Departments',
       departmentSearchPlaceholder: 'Search in this department…',
       departmentClosedBadge: 'Soon',
+    },
+    homeDept: {
+      searchPlaceholder: 'Search cookware, tea sets, towels, appliances…',
+      allHomeItems: 'All Home Items',
+      emptyTitle: 'No matching home items found',
+      emptyBody: 'Try another search term or browse another category.',
     },
     footer: {
       tagline: 'Daily Erbil neighborhood supermarket with transparent savings and Cash on Delivery.',

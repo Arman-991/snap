@@ -12,6 +12,8 @@ export type DepartmentId =
   | 'electronics'
   | 'food-restaurants';
 
+export type OrderDepartmentId = DepartmentId | 'mixed';
+
 export interface DepartmentOverride {
   imageUrl?: string;
   isActive?: boolean;
@@ -119,6 +121,7 @@ export interface CustomerNotificationItem {
   orderId: string;
   orderNumber: string;
   customerName?: string;
+  departmentId?: OrderDepartmentId;
   orderSavings: number;
   lifetimeSavings: number;
   deliveredOrderCount: number;
@@ -146,6 +149,14 @@ export interface Category {
   departmentId?: DepartmentId;
 }
 
+export interface ProductAddon {
+  id: string;
+  nameKu: string;
+  nameAr: string;
+  nameEn: string;
+  price: number;
+}
+
 export interface Product {
   id: string;
   categoryId: string;
@@ -166,6 +177,21 @@ export interface Product {
   isNew?: boolean;
   isActive: boolean;
   departmentId?: DepartmentId;
+  restaurantName?: string;
+  prepTime?: string;
+  descriptionKu?: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  addons?: ProductAddon[];
+  brand?: string;
+  warranty?: string;
+  sizes?: string[];
+  colors?: string[];
+  variants?: string[];
+  material?: string;
+  dimensions?: string;
+  isFragile?: boolean;
+  colorSwatches?: string[];
   createdAt?: string | number | null;
   updatedAt?: string | number | null;
 }
@@ -189,6 +215,12 @@ export interface GpsCoordinates {
 export interface CartItem {
   productId: string;
   quantity: number;
+  selectedSize?: string;
+  selectedColor?: string;
+  selectedVariant?: string;
+  selectedOptionLabel?: string;
+  selectedAddonIds?: string[];
+  kitchenNote?: string;
 }
 
 export interface UserProfile {
@@ -241,6 +273,13 @@ export interface ResolvedCartLine {
   quantity: number;
   lineTotal: number;
   lineSavings: number;
+  selectedSize?: string;
+  selectedColor?: string;
+  selectedVariant?: string;
+  selectedOptionLabel?: string;
+  selectedAddons?: ProductAddon[];
+  addonsUnitTotal?: number;
+  kitchenNote?: string;
 }
 
 export interface LiveCartSummary {
@@ -264,6 +303,16 @@ export interface OrderItemSnapshot {
   ourPrice: number;
   marketPrice: number;
   lineTotal: number;
+  restaurantName?: string;
+  brand?: string;
+  warranty?: string;
+  selectedSize?: string;
+  selectedColor?: string;
+  selectedVariant?: string;
+  selectedOptionLabel?: string;
+  selectedAddons?: ProductAddon[];
+  kitchenNote?: string;
+  isFragile?: boolean;
 }
 
 export interface OrderRecord {
@@ -283,7 +332,7 @@ export interface OrderRecord {
   deliveryFee: number;
   grandTotal: number;
   status: OrderStatus;
-  departmentId?: DepartmentId;
+  departmentId?: OrderDepartmentId;
   createdAtMs: number;
   updatedAtMs: number;
 }

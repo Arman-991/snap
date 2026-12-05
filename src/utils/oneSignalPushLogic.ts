@@ -1,9 +1,11 @@
 import type {
   Language,
+  OrderDepartmentId,
   OrderRecord,
   OrderStatus,
   UserProfile,
 } from '../types/grocery';
+import { buildDepartmentDeliveredMessage } from './departmentsLogic';
 import { normalizeIraqiPhone } from './supermarketLogic';
 
 export type PushEligibleOrderStatus = Extract<OrderStatus, 'Confirmed' | 'Delivered'>;
@@ -12,6 +14,7 @@ export interface OrderPushMessageInput {
   status: PushEligibleOrderStatus;
   orderNumber: string;
   customerName: string;
+  departmentId?: OrderDepartmentId;
   orderSavings: number;
   lifetimeSavings: number;
   language: Language;
@@ -28,10 +31,6 @@ export {
   type OneSignalNotificationPayload,
 } from './oneSignalPayload';
 
-function formatNumberPlain(amount: number): string {
-  return Math.max(0, Math.round(amount)).toLocaleString('en-US');
-}
-
 function fallbackCustomerName(name: string, language: Language): string {
   const cleaned = name.trim();
   if (cleaned) return cleaned;
@@ -42,7 +41,8 @@ function fallbackCustomerName(name: string, language: Language): string {
 
 /**
  * Pure trilingual copy builder for native Median / OneSignal push notifications.
- * Uses a warm, human neighborhood shop-owner tone and omits savings clauses cleanly when 0.
+ * Confirmed uses a warm neighborhood tone; Delivered matches the order's department
+ * (`grocery`, `food-restaurants`, `clothes`, `cosmetics`, `home`, `electronics`, or `mixed`).
  */
 export function buildOrderPushMessage(
   input: OrderPushMessageInput
@@ -50,9 +50,6 @@ export function buildOrderPushMessage(
   const name = fallbackCustomerName(input.customerName, input.language);
   const orderNum = input.orderNumber.trim() || 'SM';
   const orderSav = Math.max(0, Math.round(input.orderSavings || 0));
-  const lifeSav = Math.max(0, Math.round(input.lifetimeSavings || 0));
-  const orderSavStr = formatNumberPlain(orderSav);
-  const lifeSavStr = formatNumberPlain(lifeSav);
 
   if (input.status === 'Confirmed') {
     if (input.language === 'ku') {
@@ -73,83 +70,33 @@ export function buildOrderPushMessage(
     };
   }
 
-  // Delivered
-  if (input.language === 'ku') {
-    const title = `داواکارییەکەت گەیشت، ${name}!`;
-    if (orderSav > 0 && lifeSav > 0) {
-      return {
-        title,
-        body: `سوپاس بۆ کڕینت! ئەمڕۆ ${orderSavStr} د.ع پاشەکەوتت کرد — کۆی پاشەکەوتت لەگەڵ ئێمە گەیشتە ${lifeSavStr} د.ع.`,
-      };
-    }
-    if (lifeSav > 0) {
-      return {
-        title,
-        body: `داواکارییەکەت گەیشتە دەستت! تا ئێستا ${lifeSavStr} د.ع پاشەکەوتت لەگەڵ ئێمە کردووە. سوپاس بۆ متمانەت!`,
-      };
-    }
-    return {
-      title,
-      body: 'داواکارییەکەت گەیشتە دەستت و هیوادارین هەموو شتەکان تازە و بە دڵت بن. سوپاس کە لەگەڵ ئێمەیت!',
-    };
-  }
+  // Delivered — exact department-aware copy matching public/sw.js & in-app Delivered popup
+  const deptMsg = buildDepartmentDeliveredMessage({
+    departmentId: input.departmentId || 'grocery',
+    lang: input.language,
+    orderId: orderNum,
+    savings: orderSav,
+  });
 
-  if (input.language === 'ar') {
-    const title = `وصلت أغراضك بالسلامة، ${name}!`;
-    if (orderSav > 0 && lifeSav > 0) {
-      return {
-        title,
-        body: `شكراً لتسوقك معنا! وفّرت اليوم ${orderSavStr} د.ع، ليصل إجمالي توفيرك معنا إلى ${lifeSavStr} د.ع.`,
-      };
-    }
-    if (lifeSav > 0) {
-      return {
-        title,
-        body: `وصلت أغراضك بالسلامة! وصل إجمالي توفيرك معنا حتى الآن إلى ${lifeSavStr} د.ع. شكراً لثقتك بنا!`,
-      };
-    }
-    return {
-      title,
-      body: 'وصلت أغراضك بالسلامة ونتمنى أن تكون كل الأغراض طازجة وعلى ذوقك. شكراً لتسوقك معنا!',
-    };
-  }
-
-  // English
-  const title = `Your order arrived, ${name}!`;
-  if (orderSav > 0 && lifeSav > 0) {
-    return {
-      title,
-      body: `Thank you for shopping with us! You saved ${orderSavStr} IQD today — bringing your total savings with us to ${lifeSavStr} IQD.`,
-    };
-  }
-  if (lifeSav > 0) {
-    return {
-      title,
-      body: `Your groceries have arrived! You've saved ${lifeSavStr} IQD with us so far. Thank you for shopping with us!`,
-    };
-  }
   return {
-    title,
-    body: 'Your groceries have arrived — we hope everything is fresh and just how you like it!',
+    title: deptMsg.title,
+    body: deptMsg.body,
   };
 }
 
-export function buildTestPushMessage(language: Language): PushNotificationCopy {
-  if (language === 'ku') {
-    return {
-      title: 'تاقیکردنەوەی ئاگادارکردنەوەی مۆبایل',
-      body: 'سڵاو! ئاگادارکردنەوەکانی ئەپەکەت بە سەرکەوتوویی کار دەکەن.',
-    };
-  }
-  if (language === 'ar') {
-    return {
-      title: 'اختبار إشعارات التطبيق',
-      body: 'أهلاً بك! إشعارات الموبايل تعمل بنجاح على جهازك.',
-    };
-  }
+export function buildTestPushMessage(
+  language: Language,
+  departmentId: OrderDepartmentId = 'grocery'
+): PushNotificationCopy {
+  const deptMsg = buildDepartmentDeliveredMessage({
+    departmentId,
+    lang: language,
+    orderId: 'SM-1042',
+    savings: 2500,
+  });
   return {
-    title: 'Mobile Push Test',
-    body: 'Hello! Native mobile notifications are connected and working on your device.',
+    title: deptMsg.title,
+    body: deptMsg.body,
   };
 }
 

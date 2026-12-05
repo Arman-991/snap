@@ -36,7 +36,9 @@ import { QuickShoppingListPage } from './pages/QuickShoppingListPage';
 import { syncMedianPushWithUser } from './lib/medianPush';
 import { fetchAdminRecord } from './services/firestoreService';
 import {
+  buildDepartmentDeliveredMessage,
   filterByDepartment,
+  getDepartmentLabel,
   mergeDepartmentConfigs,
   parseInitialDepartmentFromUrl,
 } from './utils/departmentsLogic';
@@ -60,7 +62,6 @@ import {
   computeLifetimeSavings,
   evaluateOrdersForCartClear,
   findUnseenDeliveredOrder,
-  formatDeliveredThankYouTemplate,
 } from './utils/supermarketLogic';
 
 const ACK_ALERTS_STORAGE_KEY = 'bazar_fresh_ack_order_alerts_v1';
@@ -212,7 +213,8 @@ function CustomerAppShell({
 
   const [activeView, setActiveView] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
-      const viewParam = new URLSearchParams(window.location.search).get('view');
+      const params = new URLSearchParams(window.location.search);
+      const viewParam = params.get('view') || params.get('tab');
       if (viewParam === 'orders') return 'orders';
       if (viewParam === 'categories') return 'categories';
       if (viewParam === 'profile') return 'profile';
@@ -259,8 +261,8 @@ function CustomerAppShell({
   latestOrdersLoadingRef.current = ordersHook.loading;
   const latestProfileNameRef = useRef(authProfile.profile?.fullName ?? '');
   latestProfileNameRef.current = authProfile.profile?.fullName ?? '';
-  const latestTranslationsRef = useRef(t);
-  latestTranslationsRef.current = t;
+  const latestLanguageRef = useRef(language);
+  latestLanguageRef.current = language;
 
   const { lifetimeSavings, deliveredOrderCount } = useMemo(
     () => computeLifetimeSavings(ordersHook.orders),
@@ -325,6 +327,23 @@ function CustomerAppShell({
     const timer = window.setTimeout(() => setToastMessage(null), 4500);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  // Listen for Service Worker notification clicks (`OPEN_ORDER_DELIVERED`) to jump straight to Orders
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'OPEN_ORDER_DELIVERED') {
+        setActiveDepartment('grocery');
+        setActiveView('orders');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, []);
 
   // Median.co native APK push integration (safely no-ops in regular web browsers)
   const medianSyncedUidRef = useRef<string | null>(null);
@@ -480,10 +499,13 @@ function CustomerAppShell({
       const resolvedCustomerName =
         mostRecentUnseen.customerName?.trim() || latestProfileNameRef.current;
 
+      const resolvedDeptId = mostRecentUnseen.departmentId || 'grocery';
+
       const payload: DeliveredThankYouPayload = {
         orderId: mostRecentUnseen.id,
         orderNumber: mostRecentUnseen.orderNumber,
         customerName: resolvedCustomerName,
+        departmentId: resolvedDeptId,
         orderSavings: Math.max(0, Math.round(mostRecentUnseen.totalSavings || 0)),
         lifetimeSavings: computedLifetime,
         deliveredOrderCount: computedDeliveredCount,
@@ -504,6 +526,7 @@ function CustomerAppShell({
             orderId: o.id,
             orderNumber: o.orderNumber,
             customerName: o.customerName?.trim() || latestProfileNameRef.current,
+            departmentId: o.departmentId || 'grocery',
             orderSavings: Math.max(0, Math.round(o.totalSavings || 0)),
             lifetimeSavings: computedLifetime,
             deliveredOrderCount: computedDeliveredCount,
@@ -520,38 +543,32 @@ function CustomerAppShell({
       if (!notifiedDeliveredIdsRef.current.has(payload.orderId)) {
         notifiedDeliveredIdsRef.current.add(payload.orderId);
         try {
-          const dict = latestTranslationsRef.current;
-          const templateParams = {
-            name: payload.customerName,
-            orderNumber: payload.orderNumber,
-            orderSavings: payload.orderSavings,
-            lifetimeSavings: computedLifetime,
-          };
-          const notifTitle = formatDeliveredThankYouTemplate(
-            dict.retention.mobileNotifTitle,
-            templateParams
-          );
-          const notifBodyTemplate =
-            payload.orderSavings > 0
-              ? dict.retention.mobileNotifBody
-              : computedLifetime > 0
-                ? dict.retention.mobileNotifBodyNoOrderSavings
-                : dict.retention.mobileNotifBodySimple;
-          const notifBody = formatDeliveredThankYouTemplate(
-            notifBodyTemplate,
-            templateParams
-          );
-          browserAlerts.sendBrowserNotification(
-            notifTitle,
-            notifBody,
-            `delivered-${payload.orderId}`
+          const deptMsg = buildDepartmentDeliveredMessage({
+            departmentId: resolvedDeptId,
+            lang: latestLanguageRef.current,
+            orderId: payload.orderNumber,
+            savings: payload.orderSavings,
+          });
+          browserAlerts.sendOrderDeliveredNotification(
+            {
+              orderId: payload.orderNumber,
+              lang: latestLanguageRef.current,
+              departmentId: resolvedDeptId,
+              savings: payload.orderSavings,
+              url: `/?tab=orders&delivered=${encodeURIComponent(payload.orderNumber)}`,
+            },
+            {
+              title: deptMsg.title,
+              body: deptMsg.body,
+              tag: `delivered-${payload.orderId}`,
+            }
           );
         } catch {
           // Never allow notification errors to disrupt the in-app popup
         }
       }
     },
-    [browserAlerts.sendBrowserNotification]
+    [browserAlerts.sendOrderDeliveredNotification]
   );
 
   // Trigger check (1) immediately when orders load & (2) whenever Firestore onSnapshot updates
@@ -593,6 +610,7 @@ function CustomerAppShell({
         orderId: item.orderId,
         orderNumber: item.orderNumber,
         customerName: item.customerName || authProfile.profile?.fullName || '',
+        departmentId: item.departmentId || 'grocery',
         orderSavings: item.orderSavings,
         lifetimeSavings: Math.max(item.lifetimeSavings, lifetimeSavings),
         deliveredOrderCount: Math.max(
@@ -841,16 +859,18 @@ function CustomerAppShell({
 
   // NON-GROCERY DEPARTMENT VIEW (Clothes, Cosmetics, Home, Electronics, Food & Restaurants)
   if (activeDepartment !== 'grocery' && activeDepartmentConfig) {
+    const activeDeptTitle = getDepartmentLabel(activeDepartmentConfig, language);
     return (
       <div className="min-h-[100dvh] w-full bg-[#EEF2F0]">
         <div
           data-testid="customer-app-shell"
-          className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-[#F8FAFC] pb-[calc(2rem+env(safe-area-inset-bottom))] text-[#141A15] shadow-[0_0_40px_rgba(0,0,0,0.08)]"
+          className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col bg-[#F8FAFC] pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-[#141A15] shadow-[0_0_40px_rgba(0,0,0,0.08)]"
         >
           <Header
             t={t}
             language={language}
             storeName={catalog.settings.storeName}
+            departmentTitle={activeDeptTitle}
             logoUrl={catalog.settings.logoUrl}
             notifications={notifications}
             onChangeLanguage={setLanguage}
@@ -866,12 +886,16 @@ function CustomerAppShell({
               department={activeDepartmentConfig}
               categories={activeDepartmentCategories}
               products={activeDepartmentProducts}
+              orders={ordersHook.orders}
+              favoriteIds={favorites.favoriteIds}
               language={language}
               t={t}
+              lowBandwidthSvgOnly={Boolean(catalog.settings.lowBandwidthCategorySvgOnly)}
               getQuantity={cart.getQuantity}
               isFavorite={favorites.isFavorite}
               onToggleFavorite={favorites.toggleFavorite}
               onIncrement={cart.increment}
+              onAddWithOptions={cart.addWithOptions}
               onDecrement={cart.decrement}
               onOpenDetail={setSelectedProduct}
               onOpenGrocery={() => handleSelectDepartment('grocery')}

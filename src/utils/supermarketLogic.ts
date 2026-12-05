@@ -94,7 +94,7 @@ export function matchesProductSearch(product: Product, rawQuery: string): boolea
   if (!query) return true;
 
   const haystack = normalizeSearchText(
-    `${product.nameKu} ${product.nameAr} ${product.nameEn} ${product.size}`
+    `${product.nameKu} ${product.nameAr} ${product.nameEn} ${product.size} ${product.restaurantName ?? ''} ${product.brand ?? ''} ${product.warranty ?? ''} ${product.material ?? ''} ${product.dimensions ?? ''}`
   );
   if (haystack.includes(query)) return true;
 
@@ -134,6 +134,57 @@ export function updateCartItems(
   );
 }
 
+export function setCartItemOptions(
+  items: CartItem[],
+  productId: string,
+  options: {
+    selectedSize?: string;
+    selectedColor?: string;
+    selectedVariant?: string;
+    selectedOptionLabel?: string;
+    selectedAddonIds?: string[];
+    kitchenNote?: string;
+    quantityDelta?: number;
+  }
+): CartItem[] {
+  const cleanSize = (options.selectedSize ?? '').trim().slice(0, 40);
+  const cleanColor = (options.selectedColor ?? '').trim().slice(0, 40);
+  const cleanVariant = (options.selectedVariant ?? '').trim().slice(0, 80);
+  const cleanOptionLabel = (options.selectedOptionLabel ?? '').trim().slice(0, 140);
+  const cleanAddonIds = Array.from(
+    new Set(
+      (options.selectedAddonIds ?? [])
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 12);
+  const cleanNote = (options.kitchenNote ?? '').trim().slice(0, 200);
+  const existing = items.find((entry) => entry.productId === productId);
+  const delta = options.quantityDelta ?? 1;
+  const nextQty = sanitizeCartQuantity((existing?.quantity ?? 0) + delta);
+
+  if (nextQty === 0) {
+    return existing ? items.filter((entry) => entry.productId !== productId) : items;
+  }
+
+  const nextItem: CartItem = {
+    productId,
+    quantity: nextQty,
+    ...(cleanSize ? { selectedSize: cleanSize } : {}),
+    ...(cleanColor ? { selectedColor: cleanColor } : {}),
+    ...(cleanVariant ? { selectedVariant: cleanVariant } : {}),
+    ...(cleanOptionLabel ? { selectedOptionLabel: cleanOptionLabel } : {}),
+    ...(cleanAddonIds.length > 0 ? { selectedAddonIds: cleanAddonIds } : {}),
+    ...(cleanNote ? { kitchenNote: cleanNote } : {}),
+  };
+
+  if (!existing) {
+    return [...items, nextItem];
+  }
+
+  return items.map((entry) => (entry.productId === productId ? nextItem : entry));
+}
+
 export function isProductOrderable(product: Product | undefined): product is Product {
   return Boolean(product && product.isActive && product.inStock !== false);
 }
@@ -150,12 +201,33 @@ export function resolveLiveCartLines(
     const qty = sanitizeCartQuantity(item.quantity);
     if (qty <= 0) continue;
 
+    const availableAddons = product.addons ?? [];
+    const selectedAddonSet = new Set(item.selectedAddonIds ?? []);
+    const selectedAddons = availableAddons.filter((addon) =>
+      selectedAddonSet.has(addon.id)
+    );
+    const addonsUnitTotal = selectedAddons.reduce(
+      (sum, addon) => sum + (Number.isFinite(addon.price) && addon.price > 0 ? addon.price : 0),
+      0
+    );
+    const selectedSize = (item.selectedSize ?? '').trim().slice(0, 40);
+    const selectedColor = (item.selectedColor ?? '').trim().slice(0, 40);
+    const selectedVariant = (item.selectedVariant ?? '').trim().slice(0, 80);
+    const selectedOptionLabel = (item.selectedOptionLabel ?? '').trim().slice(0, 140);
+    const kitchenNote = (item.kitchenNote ?? '').trim().slice(0, 200);
     const unitSavings = Math.max(0, product.marketPrice - product.ourPrice);
+
     lines.push({
       product,
       quantity: qty,
-      lineTotal: product.ourPrice * qty,
+      lineTotal: (product.ourPrice + addonsUnitTotal) * qty,
       lineSavings: unitSavings * qty,
+      ...(selectedSize ? { selectedSize } : {}),
+      ...(selectedColor ? { selectedColor } : {}),
+      ...(selectedVariant ? { selectedVariant } : {}),
+      ...(selectedOptionLabel ? { selectedOptionLabel } : {}),
+      ...(selectedAddons.length > 0 ? { selectedAddons, addonsUnitTotal } : {}),
+      ...(kitchenNote ? { kitchenNote } : {}),
     });
   }
 
@@ -566,8 +638,43 @@ export function buildWhatsAppOrderMessage(
   const itemLines = order.items.map((item) => {
     const name =
       lang === 'ku' ? item.nameKu : lang === 'ar' ? item.nameAr : item.nameEn;
-    return `${item.quantity} x ${name} (${item.size}) — ${formatIqdNumber(item.lineTotal)} IQD`;
+    const restaurantTag = item.restaurantName
+      ? ` [${item.restaurantName}]`
+      : item.brand
+        ? ` [${item.brand}]`
+        : '';
+    const fragileTag = item.isFragile ? ' [⚠️ FRAGILE]' : '';
+    const optionSummaryParts: string[] = [];
+    if (item.selectedSize) optionSummaryParts.push(item.selectedSize);
+    if (item.selectedColor) optionSummaryParts.push(item.selectedColor);
+    if (item.selectedVariant) optionSummaryParts.push(item.selectedVariant);
+    const optionSuffix =
+      optionSummaryParts.length > 0
+        ? ` — ${optionSummaryParts.join(' / ')}`
+        : item.selectedOptionLabel
+          ? ` — ${item.selectedOptionLabel}`
+          : '';
+    const baseLine = `${item.quantity} x ${name}${restaurantTag}${fragileTag} (${item.size})${optionSuffix} — ${formatIqdNumber(item.lineTotal)} IQD`;
+    const extras: string[] = [];
+    if (item.selectedAddons && item.selectedAddons.length > 0) {
+      const addonLabels = item.selectedAddons.map((addon) =>
+        lang === 'ku' ? addon.nameKu : lang === 'ar' ? addon.nameAr : addon.nameEn
+      );
+      extras.push(`   + ${addonLabels.join(', ')}`);
+    }
+    if (item.kitchenNote && item.kitchenNote.trim()) {
+      extras.push(`   Note: ${item.kitchenNote.trim()}`);
+    }
+    return extras.length > 0 ? `${baseLine}\n${extras.join('\n')}` : baseLine;
   });
+
+  const hasFragileItems = order.items.some((item) => Boolean(item.isFragile));
+  const fragileNotice =
+    lang === 'ku'
+      ? '⚠️ گەیاندنی بە وریایی (شکێنەر — Fragile): تکایە بە هۆشیارییەوە مامەڵەی لەگەڵدا بکە.'
+      : lang === 'ar'
+        ? '⚠️ توصيل بعناية (قابل للكسر — Fragile): يرجى التعامل بحذر أثناء التوصيل.'
+        : '⚠️ Careful Fragile Delivery: Handle glass/ceramic items with extra care.';
 
   const addressLine = order.buildingNotes
     ? `${order.addressText} (${order.buildingNotes})`
@@ -582,6 +689,9 @@ export function buildWhatsAppOrderMessage(
 
   if (order.googleMapsUrl) {
     lines.push(`Google Maps: ${order.googleMapsUrl}`);
+  }
+  if (hasFragileItems) {
+    lines.push(fragileNotice);
   }
 
   lines.push('', 'Items:', ...itemLines, '');

@@ -10,6 +10,10 @@ import {
 import { triggerFlyToBasket } from '../utils/flyToBasket';
 import { formatOrderedBadgeText } from '../utils/forYouLogic';
 import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
+import {
+  getProductMetaTag,
+  hasProductOptions,
+} from '../utils/productOptionsLogic';
 import { ProductMediaImage } from './ProductMediaImage';
 
 interface ProductCardProps {
@@ -23,6 +27,7 @@ interface ProductCardProps {
   onToggleFavorite?: (productId: string) => void;
   onIncrement: (product: Product) => void;
   onDecrement?: (product: Product) => void;
+  onRequestOptions?: (product: Product, sourceEl: HTMLElement) => void;
   onOpenDetail: (product: Product) => void;
 }
 
@@ -36,6 +41,7 @@ export function ProductCard({
   orderedCount = 0,
   onToggleFavorite,
   onIncrement,
+  onRequestOptions,
   onOpenDetail,
 }: ProductCardProps) {
   const [popTick, setPopTick] = useState(0);
@@ -60,11 +66,17 @@ export function ProductCard({
   const hasDiscount = product.marketPrice > product.ourPrice;
   const inStock = isProductInStock(product);
   const isDeal = matchesProductSectionFlag(product, 'deals');
+  const metaTag = getProductMetaTag(product);
 
   const handleAddTap = (event: MouseEvent<HTMLButtonElement>) => {
+    const sourceEl = mediaBoxRef.current ?? event.currentTarget;
+    if (onRequestOptions && hasProductOptions(product)) {
+      onRequestOptions(product, sourceEl);
+      return;
+    }
     onIncrement(product);
     triggerFlyToBasket({
-      sourceEl: mediaBoxRef.current ?? event.currentTarget,
+      sourceEl,
       imageUrl: flyImageUrl,
     });
   };
@@ -158,7 +170,13 @@ export function ProductCard({
           className="flex flex-1 flex-col px-2.5 pt-2.5 pb-1.5 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-600"
         >
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium text-gray-500">
+            <span
+              className={
+                product.departmentId === 'home'
+                  ? 'inline-flex items-center rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700'
+                  : 'text-[11px] font-medium text-gray-500'
+              }
+            >
               {product.size}
             </span>
             {orderedCount > 0 && (
@@ -177,6 +195,15 @@ export function ProductCard({
           <h3 className="mt-0.5 line-clamp-2 font-display text-[13px] font-bold leading-snug text-[#141A15]">
             {name}
           </h3>
+
+          {metaTag && (
+            <p
+              dir="auto"
+              className="mt-0.5 w-full truncate text-start text-[11px] font-medium text-emerald-700/90"
+            >
+              {metaTag}
+            </p>
+          )}
 
           <div className="mt-auto pt-2">
             <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">

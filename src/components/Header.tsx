@@ -12,12 +12,12 @@ import { useCartContext } from '../context/CartContext';
 import { formatIqd, formatOrderTimestamp } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type { CustomerNotificationItem, Language } from '../types/grocery';
+import { buildDepartmentDeliveredMessage } from '../utils/departmentsLogic';
 import { TOP_HEADER_BASKET_ID } from '../utils/flyToBasket';
 import {
   createSecretTapTracker,
   navigateAppRoute,
 } from '../utils/secretAdminUnlock';
-import { formatDeliveredThankYouTemplate } from '../utils/supermarketLogic';
 
 interface HeaderProps {
   t: TranslationDictionary;
@@ -31,6 +31,7 @@ interface HeaderProps {
   onSelectMarket: () => void;
   onOpenCart: () => void;
   onOpenHub?: () => void;
+  departmentTitle?: string;
 }
 
 const LANGUAGE_OPTIONS: Array<{
@@ -55,6 +56,7 @@ export function Header({
   onSelectMarket,
   onOpenCart,
   onOpenHub,
+  departmentTitle,
 }: HeaderProps) {
   const { itemCount: cartCount } = useCartContext();
   const [logoFailed, setLogoFailed] = useState(false);
@@ -162,8 +164,11 @@ export function Header({
               S
             </span>
           )}
-          <span className="truncate font-display text-[15px] font-extrabold tracking-tight text-[#141A15]">
-            {brandLabel}
+          <span
+            data-testid={departmentTitle ? 'header-department-title' : undefined}
+            className="truncate font-display text-[15px] font-extrabold tracking-tight text-[#141A15]"
+          >
+            {departmentTitle || brandLabel}
           </span>
         </button>
 
@@ -217,7 +222,14 @@ export function Header({
                   </p>
                 ) : (
                   <ul className="divide-y divide-gray-100">
-                    {notifications.map((item) => (
+                    {notifications.map((item) => {
+                      const deptMsg = buildDepartmentDeliveredMessage({
+                        departmentId: item.departmentId || 'grocery',
+                        lang: language,
+                        orderId: item.orderNumber,
+                        savings: item.orderSavings,
+                      });
+                      return (
                       <li key={item.id}>
                         <button
                           type="button"
@@ -235,15 +247,7 @@ export function Header({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
                               <p className="truncate font-display text-xs font-bold text-[#141A15]">
-                                {formatDeliveredThankYouTemplate(
-                                  t.retention.thankYouTitle,
-                                  {
-                                    name: item.customerName,
-                                    orderNumber: item.orderNumber,
-                                    orderSavings: item.orderSavings,
-                                    lifetimeSavings: item.lifetimeSavings,
-                                  }
-                                )}
+                                {deptMsg.headline}
                               </p>
                               {!item.read && (
                                 <span
@@ -252,17 +256,8 @@ export function Header({
                                 />
                               )}
                             </div>
-                            <p className="mt-0.5 text-xs text-gray-600 tabular-nums">
-                              <bdi dir="ltr">#{item.orderNumber}</bdi>
-                              {item.orderSavings > 0 && (
-                                <>
-                                  {' · '}
-                                  <span className="font-semibold text-green-700">
-                                    {t.retention.savedThisOrderLabel}:{' '}
-                                    {formatIqd(item.orderSavings, language)}
-                                  </span>
-                                </>
-                              )}
+                            <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-gray-600">
+                              {deptMsg.body}
                             </p>
                             {item.lifetimeSavings > 0 && (
                               <p className="mt-0.5 text-[11px] font-medium text-green-800 tabular-nums">
@@ -276,7 +271,8 @@ export function Header({
                           </div>
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </div>

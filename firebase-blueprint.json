@@ -235,6 +235,65 @@
           "type": "string",
           "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics"]
         },
+        "restaurantName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "prepTime": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "descriptionKu": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "descriptionAr": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "descriptionEn": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "addons": {
+          "type": "array",
+          "description": "Optional selectable meal add-ons (bounded to max 12 items)."
+        },
+        "brand": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "warranty": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sizes": {
+          "type": "array",
+          "description": "Optional clothing or shoe sizes (bounded to max 12 items)."
+        },
+        "colors": {
+          "type": "array",
+          "description": "Optional selectable color names (bounded to max 12 items)."
+        },
+        "variants": {
+          "type": "array",
+          "description": "Optional cosmetics/electronics variants such as shade, ml, or storage (bounded to max 12 items)."
+        },
+        "material": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "dimensions": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isFragile": {
+          "type": "boolean"
+        },
+        "colorSwatches": {
+          "type": "array",
+          "description": "Optional color swatches in Label|#HEX or #HEX format (max 8 items)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -460,7 +519,7 @@
         },
         "departmentId": {
           "type": "string",
-          "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics"]
+          "enum": ["grocery", "food-restaurants", "clothes", "cosmetics", "home", "electronics", "mixed"]
         },
         "createdAt": {
           "type": "string",

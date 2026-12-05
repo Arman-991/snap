@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   ShoppingBasket,
 } from 'lucide-react';
-import { formatIqd, formatOrderTimestamp } from '../i18n/format';
+import { formatOrderTimestamp } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type {
   CustomerNotificationItem,
@@ -14,6 +14,7 @@ import type {
   Language,
 } from '../types/grocery';
 import {
+  buildDepartmentDeliveredMessage,
   getDepartmentFallbackSvgDataUri,
   getDepartmentLabel,
 } from '../utils/departmentsLogic';
@@ -21,7 +22,6 @@ import {
   createSecretTapTracker,
   navigateAppRoute,
 } from '../utils/secretAdminUnlock';
-import { formatDeliveredThankYouTemplate } from '../utils/supermarketLogic';
 
 interface RadialDepartmentHubProps {
   t: TranslationDictionary;
@@ -200,7 +200,14 @@ export function RadialDepartmentHub({
                       </p>
                     ) : (
                       <ul className="divide-y divide-gray-100">
-                        {notifications.map((item) => (
+                        {notifications.map((item) => {
+                          const deptMsg = buildDepartmentDeliveredMessage({
+                            departmentId: item.departmentId || 'grocery',
+                            lang: language,
+                            orderId: item.orderNumber,
+                            savings: item.orderSavings,
+                          });
+                          return (
                           <li key={item.id}>
                             <button
                               type="button"
@@ -218,15 +225,7 @@ export function RadialDepartmentHub({
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-2">
                                   <p className="truncate font-display text-xs font-bold text-[#141A15]">
-                                    {formatDeliveredThankYouTemplate(
-                                      t.retention.thankYouTitle,
-                                      {
-                                        name: item.customerName,
-                                        orderNumber: item.orderNumber,
-                                        orderSavings: item.orderSavings,
-                                        lifetimeSavings: item.lifetimeSavings,
-                                      }
-                                    )}
+                                    {deptMsg.headline}
                                   </p>
                                   {!item.read && (
                                     <span
@@ -235,17 +234,8 @@ export function RadialDepartmentHub({
                                     />
                                   )}
                                 </div>
-                                <p className="mt-0.5 text-xs text-gray-600 tabular-nums">
-                                  <bdi dir="ltr">#{item.orderNumber}</bdi>
-                                  {item.orderSavings > 0 && (
-                                    <>
-                                      {' · '}
-                                      <span className="font-semibold text-emerald-700">
-                                        {t.retention.savedThisOrderLabel}:{' '}
-                                        {formatIqd(item.orderSavings, language)}
-                                      </span>
-                                    </>
-                                  )}
+                                <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-gray-600">
+                                  {deptMsg.body}
                                 </p>
                                 <p className="mt-1 text-[10px] text-gray-400">
                                   {formatOrderTimestamp(item.createdAtMs, language)}
@@ -253,7 +243,8 @@ export function RadialDepartmentHub({
                               </div>
                             </button>
                           </li>
-                        ))}
+                          );
+                        })}
                       </ul>
                     )}
                   </div>

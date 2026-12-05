@@ -11,7 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import { formatIqd, getNameByLang } from '../../i18n/format';
-import type { Category, Language, Product } from '../../types/grocery';
+import type { Category, DepartmentId, Language, Product } from '../../types/grocery';
+import {
+  DEFAULT_DEPARTMENTS_META,
+  getDepartmentLabel,
+  resolveDepartmentId,
+} from '../../utils/departmentsLogic';
 import {
   computeQuickAddSavings,
   normalizeExcelImageUrl,
@@ -28,6 +33,7 @@ interface QuickAddProductModalProps {
   language: Language;
   actor: AdminActor;
   categories: Category[];
+  defaultDepartmentId?: DepartmentId;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
@@ -44,18 +50,33 @@ export function QuickAddProductModal({
   language,
   actor,
   categories,
+  defaultDepartmentId = 'grocery',
   onClose,
   onSaved,
 }: QuickAddProductModalProps) {
-  const firstCat = categories[0];
+  const [departmentId, setDepartmentId] = useState<DepartmentId>(defaultDepartmentId);
 
-  const [categoryId, setCategoryId] = useState(firstCat?.id ?? 'produce');
+  const departmentCategories = useMemo(
+    () =>
+      categories.filter(
+        (c) => resolveDepartmentId(c.departmentId) === departmentId
+      ),
+    [categories, departmentId]
+  );
+
+  const firstDeptCat = departmentCategories[0];
+
+  const [categoryId, setCategoryId] = useState(
+    firstDeptCat?.id ?? `${defaultDepartmentId}-general`
+  );
   const [subcategoryId, setSubcategoryId] = useState(
-    firstCat?.subcategories[0]?.id ?? 'general'
+    firstDeptCat?.subcategories[0]?.id ?? 'general'
   );
   const [nameKu, setNameKu] = useState('');
   const [nameAr, setNameAr] = useState('');
   const [nameEn, setNameEn] = useState('');
+  const [restaurantName, setRestaurantName] = useState('');
+  const [prepTime, setPrepTime] = useState('');
   const [size, setSize] = useState('1 kg');
   const [ourPriceInput, setOurPriceInput] = useState('');
   const [marketPriceInput, setMarketPriceInput] = useState('');
@@ -77,19 +98,32 @@ export function QuickAddProductModal({
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const nameKuInputRef = useRef<HTMLInputElement | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const prevIsOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+    if (!justOpened) return;
     setErrorMsg(null);
-    if (!categoryId && categories[0]) {
-      setCategoryId(categories[0].id);
-      setSubcategoryId(categories[0].subcategories[0]?.id ?? 'general');
+    const nextDept = resolveDepartmentId(defaultDepartmentId);
+    setDepartmentId(nextDept);
+    const matching = categories.filter(
+      (c) => resolveDepartmentId(c.departmentId) === nextDept
+    );
+    setCategoryId(matching[0]?.id ?? `${nextDept}-general`);
+    setSubcategoryId(matching[0]?.subcategories[0]?.id ?? 'general');
+    if (nextDept === 'food-restaurants') {
+      setSize('1 meal');
+    } else if (nextDept !== 'grocery') {
+      setSize('1 pc');
+    } else {
+      setSize('1 kg');
     }
-  }, [categories, categoryId, isOpen]);
+  }, [categories, defaultDepartmentId, isOpen]);
 
   const activeCategory = useMemo(
-    () => categories.find((c) => c.id === categoryId) ?? null,
-    [categories, categoryId]
+    () => departmentCategories.find((c) => c.id === categoryId) ?? null,
+    [departmentCategories, categoryId]
   );
 
   const parsedOurPrice = parseExcelPrice(ourPriceInput);
@@ -110,7 +144,13 @@ export function QuickAddProductModal({
     setNameKu('');
     setNameAr('');
     setNameEn('');
-    setSize('1 kg');
+    setSize(
+      departmentId === 'food-restaurants'
+        ? '1 meal'
+        : departmentId === 'grocery'
+          ? '1 kg'
+          : '1 pc'
+    );
     setOurPriceInput('');
     setMarketPriceInput('');
     setImageUrl('');
@@ -165,10 +205,13 @@ export function QuickAddProductModal({
 
     const finalAr = (nameAr.trim() || cleanKu).slice(0, 120);
     const finalEn = (nameEn.trim() || cleanKu).slice(0, 120);
+    const resolvedDept = resolveDepartmentId(departmentId);
+    const safeCategoryId = categoryId.trim() || `${resolvedDept}-general`;
 
     const newProduct: Product = {
       id: makeNewProductId(),
-      categoryId,
+      departmentId: resolvedDept,
+      categoryId: safeCategoryId,
       subcategoryId: subcategoryId.trim() || 'general',
       nameKu: cleanKu.slice(0, 120),
       nameAr: finalAr,
@@ -191,6 +234,12 @@ export function QuickAddProductModal({
       showInPopular,
       isNew,
       isActive: true,
+      ...(resolvedDept === 'food-restaurants' && restaurantName.trim()
+        ? { restaurantName: restaurantName.trim().slice(0, 100) }
+        : {}),
+      ...(resolvedDept === 'food-restaurants' && prepTime.trim()
+        ? { prepTime: prepTime.trim().slice(0, 30) }
+        : {}),
     };
 
     setSaving(true);
@@ -379,7 +428,50 @@ export function QuickAddProductModal({
             )}
           </div>
 
-          {/* 2. Category & Subcategory */}
+          {/* 2. Main Section / Department Selector */}
+          <div className="rounded-2xl border border-[#CBE7D5] bg-[#F2FBF5] p-3.5">
+            <label
+              htmlFor="quick-add-department"
+              className="block text-xs font-bold text-[#115532]"
+            >
+              {t.products.departmentLabel}
+            </label>
+            <select
+              id="quick-add-department"
+              data-testid="quick-add-department-select"
+              value={departmentId}
+              onChange={(e) => {
+                const nextDept = resolveDepartmentId(e.target.value);
+                setDepartmentId(nextDept);
+                const matching = categories.filter(
+                  (c) => resolveDepartmentId(c.departmentId) === nextDept
+                );
+                setCategoryId(matching[0]?.id ?? `${nextDept}-general`);
+                setSubcategoryId(matching[0]?.subcategories[0]?.id ?? 'general');
+                if (nextDept === 'food-restaurants') {
+                  setSize('1 meal');
+                } else if (nextDept !== 'grocery') {
+                  setSize('1 pc');
+                } else {
+                  setSize('1 kg');
+                }
+              }}
+              className="mt-1.5 min-h-[48px] w-full rounded-xl border border-[#BCE0CA] bg-white px-3.5 text-sm font-bold text-[#141A15] focus:border-[#15663C] focus:outline-none"
+            >
+              {DEFAULT_DEPARTMENTS_META.map((dept) => (
+                <option key={dept.id} value={dept.id}>
+                  {getDepartmentLabel(dept, language)}
+                </option>
+              ))}
+            </select>
+            {departmentCategories.length === 0 && (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[#3F634C]">
+                {t.products.noCategoriesInDeptHint}
+              </p>
+            )}
+          </div>
+
+          {/* 2B. Category & Subcategory */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -392,13 +484,20 @@ export function QuickAddProductModal({
                 id="quick-add-category"
                 value={categoryId}
                 onChange={(e) => {
-                  const nextCat = categories.find((c) => c.id === e.target.value);
+                  const nextCat = departmentCategories.find(
+                    (c) => c.id === e.target.value
+                  );
                   setCategoryId(e.target.value);
                   setSubcategoryId(nextCat?.subcategories[0]?.id ?? 'general');
                 }}
                 className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm font-semibold text-[#141A15] focus:border-[#15663C] focus:outline-none"
               >
-                {categories.map((cat) => (
+                {departmentCategories.length === 0 && (
+                  <option value={`${departmentId}-general`}>
+                    {t.products.generalCategoryOption}
+                  </option>
+                )}
+                {departmentCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {getNameByLang(cat, language)}
                   </option>
@@ -428,6 +527,44 @@ export function QuickAddProductModal({
               </select>
             </div>
           </div>
+
+          {/* Optional Restaurant Fields */}
+          {departmentId === 'food-restaurants' && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="quick-add-restaurant"
+                  className="block text-xs font-semibold text-[#566058]"
+                >
+                  {t.products.restaurantNameLabel}
+                </label>
+                <input
+                  id="quick-add-restaurant"
+                  type="text"
+                  value={restaurantName}
+                  onChange={(e) => setRestaurantName(e.target.value)}
+                  placeholder="Erbil Grill / Kebab House"
+                  className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15] focus:border-[#15663C] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="quick-add-preptime"
+                  className="block text-xs font-semibold text-[#566058]"
+                >
+                  {t.products.prepTimeLabel}
+                </label>
+                <input
+                  id="quick-add-preptime"
+                  type="text"
+                  value={prepTime}
+                  onChange={(e) => setPrepTime(e.target.value)}
+                  placeholder="20-30 min"
+                  className="mt-1 min-h-[48px] w-full rounded-xl border border-[#D4DAD2] bg-white px-3.5 text-sm text-[#141A15] focus:border-[#15663C] focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
 
           {/* 3. Names (Kurdish Sorani primary, Arabic & English optional auto-fill) */}
           <div className="space-y-3">

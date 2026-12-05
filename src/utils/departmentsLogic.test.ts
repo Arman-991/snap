@@ -4,13 +4,18 @@ import type { DepartmentId } from '../types/grocery';
 import {
   DEFAULT_DEPARTMENTS_META,
   DEPARTMENT_IDS,
+  DEPT_DELIVERED_TEMPLATES,
+  ORDER_DEPARTMENT_IDS,
+  buildDepartmentDeliveredMessage,
   computeOrbitNodePosition,
+  detectOrderDepartmentFromCart,
   filterByDepartment,
   getDepartmentFallbackSvgDataUri,
   getDepartmentLabel,
   mergeDepartmentConfigs,
   parseInitialDepartmentFromUrl,
   resolveDepartmentId,
+  resolveOrderDepartmentId,
 } from './departmentsLogic';
 
 test('DEPARTMENT_IDS lists all 6 departments clockwise starting at grocery (top)', () => {
@@ -107,6 +112,7 @@ test('parseInitialDepartmentFromUrl opens Radial Hub by default and honors deep 
   assert.equal(parseInitialDepartmentFromUrl('?dept=clothes'), 'clothes');
   assert.equal(parseInitialDepartmentFromUrl('?dept=food-restaurants'), 'food-restaurants');
   assert.equal(parseInitialDepartmentFromUrl('?view=orders'), 'grocery');
+  assert.equal(parseInitialDepartmentFromUrl('?tab=orders&delivered=SM-1001'), 'grocery');
   assert.equal(parseInitialDepartmentFromUrl('?view=categories'), 'grocery');
   assert.equal(parseInitialDepartmentFromUrl('?dept=invalid'), null);
 });
@@ -121,4 +127,109 @@ test('getDepartmentLabel and fallback SVG URI return localized strings and valid
     const uri = getDepartmentFallbackSvgDataUri(id);
     assert.ok(uri.startsWith('data:image/svg+xml;utf8,'));
   }
+});
+
+test('resolveOrderDepartmentId preserves mixed and valid departments and defaults legacy to grocery', () => {
+  assert.equal(resolveOrderDepartmentId(undefined), 'grocery');
+  assert.equal(resolveOrderDepartmentId(null), 'grocery');
+  assert.equal(resolveOrderDepartmentId(''), 'grocery');
+  assert.equal(resolveOrderDepartmentId('mixed'), 'mixed');
+  assert.equal(resolveOrderDepartmentId(' MIXED '), 'mixed');
+  assert.equal(resolveOrderDepartmentId('clothes'), 'clothes');
+  assert.equal(resolveOrderDepartmentId('food-restaurants'), 'food-restaurants');
+  assert.equal(resolveOrderDepartmentId('unknown'), 'grocery');
+});
+
+test('detectOrderDepartmentFromCart detects single department, legacy grocery, and mixed carts', () => {
+  // Empty defaults to grocery
+  assert.equal(detectOrderDepartmentFromCart([]), 'grocery');
+
+  // Legacy items without departmentId default to grocery
+  assert.equal(
+    detectOrderDepartmentFromCart([{ product: {} }, { product: {} }]),
+    'grocery'
+  );
+
+  // All items from a single non-grocery department -> that department
+  assert.equal(
+    detectOrderDepartmentFromCart([
+      { product: { departmentId: 'clothes' } },
+      { product: { departmentId: 'clothes' } },
+    ]),
+    'clothes'
+  );
+  assert.equal(
+    detectOrderDepartmentFromCart([
+      { product: { departmentId: 'food-restaurants' } },
+    ]),
+    'food-restaurants'
+  );
+
+  // Items from 2+ departments -> mixed
+  assert.equal(
+    detectOrderDepartmentFromCart([
+      { product: { departmentId: 'grocery' } },
+      { product: { departmentId: 'clothes' } },
+    ]),
+    'mixed'
+  );
+
+  // Legacy item (implicit grocery) + electronics -> mixed
+  assert.equal(
+    detectOrderDepartmentFromCart([
+      { product: {} },
+      { product: { departmentId: 'electronics' } },
+    ]),
+    'mixed'
+  );
+});
+
+test('buildDepartmentDeliveredMessage matches department meaning across all 7 keys and 3 languages', () => {
+  assert.equal(ORDER_DEPARTMENT_IDS.length, 7);
+  for (const deptId of ORDER_DEPARTMENT_IDS) {
+    assert.ok(DEPT_DELIVERED_TEMPLATES[deptId]);
+    for (const lang of ['ku', 'ar', 'en'] as const) {
+      const withSav = buildDepartmentDeliveredMessage({
+        departmentId: deptId,
+        lang,
+        orderId: 'SM-777',
+        savings: 3500,
+      });
+      assert.equal(withSav.title, DEPT_DELIVERED_TEMPLATES[deptId][lang].title);
+      assert.ok(withSav.body.includes('#SM-777'));
+      assert.ok(withSav.body.includes('3,500'));
+      assert.ok(withSav.body.includes(DEPT_DELIVERED_TEMPLATES[deptId][lang].closing));
+      assert.ok(!withSav.headline.includes('snap market'));
+
+      const noSav = buildDepartmentDeliveredMessage({
+        departmentId: deptId,
+        lang,
+        orderId: 'SM-778',
+        savings: 0,
+      });
+      assert.ok(noSav.body.includes('#SM-778'));
+      assert.ok(!noSav.body.includes('0 IQD'));
+      assert.ok(!noSav.body.includes('0 د.ع'));
+      assert.ok(!noSav.body.includes('0 دینار'));
+    }
+  }
+
+  // Spot check department-specific copy
+  const foodKu = buildDepartmentDeliveredMessage({
+    departmentId: 'food-restaurants',
+    lang: 'ku',
+    orderId: 'SM-101',
+    savings: 0,
+  });
+  assert.ok(foodKu.title.includes('🍽️ خواردنەکەت بە گەرمی گەیشت!'));
+  assert.ok(foodKu.body.includes('نۆشی گیانتان بێت!'));
+
+  const clothesEn = buildDepartmentDeliveredMessage({
+    departmentId: 'clothes',
+    lang: 'en',
+    orderId: 'SM-102',
+    savings: 1500,
+  });
+  assert.ok(clothesEn.title.includes('👕 Your Clothes Have Arrived!'));
+  assert.ok(clothesEn.body.includes('Wear it in style!'));
 });

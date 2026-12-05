@@ -8,6 +8,13 @@ import {
   SEED_PRODUCTS,
 } from '../data/erbilSeedData';
 import {
+  DEPARTMENT_SEED_CATEGORIES,
+  DEPARTMENT_SEED_PRODUCTS,
+  NON_GROCERY_DEPARTMENTS,
+  getSeedCategoriesForDepartment,
+  getSeedProductsForDepartment,
+} from '../data/departmentSeeds';
+import {
   fetchActiveBanners,
   fetchActiveProductsPage,
   fetchAllActiveProducts,
@@ -92,9 +99,15 @@ export function useCatalog() {
         // Firestore has not been seeded yet — show first-run seed utility & local Erbil sample preview
         setIsFirestoreEmpty(true);
         setBanners(SEED_BANNERS);
-        setAllDepartmentsCategories(SEED_CATEGORIES);
+        setAllDepartmentsCategories([
+          ...SEED_CATEGORIES,
+          ...DEPARTMENT_SEED_CATEGORIES,
+        ]);
         setCategories(SEED_CATEGORIES);
-        setAllDepartmentsProducts(SEED_PRODUCTS);
+        setAllDepartmentsProducts([
+          ...SEED_PRODUCTS,
+          ...DEPARTMENT_SEED_PRODUCTS,
+        ]);
         setAllActiveProducts(SEED_PRODUCTS);
         setPagedProducts(SEED_PRODUCTS.slice(0, PAGE_SIZE));
         setPreviewLimit(PAGE_SIZE);
@@ -111,15 +124,37 @@ export function useCatalog() {
         const otherDeptCategories = liveAllCategories.filter(
           (cat) => cat.isActive && cat.departmentId && cat.departmentId !== 'grocery'
         );
+        const fallbackDeptCategories: Category[] = [];
+        for (const deptId of NON_GROCERY_DEPARTMENTS) {
+          const hasLive = otherDeptCategories.some(
+            (cat) => cat.departmentId === deptId
+          );
+          if (!hasLive) {
+            fallbackDeptCategories.push(...getSeedCategoriesForDepartment(deptId));
+          }
+        }
         setAllDepartmentsCategories([
           ...resolvedGroceryCategories,
           ...otherDeptCategories,
+          ...fallbackDeptCategories,
         ]);
         setCategories(resolvedGroceryCategories);
 
         const combinedAllProducts =
           allProducts.length > 0 ? allProducts : firstPage.products;
-        setAllDepartmentsProducts(combinedAllProducts);
+        const fallbackDeptProducts: Product[] = [];
+        for (const deptId of NON_GROCERY_DEPARTMENTS) {
+          const hasLive = combinedAllProducts.some(
+            (prod) => prod.departmentId === deptId
+          );
+          if (!hasLive) {
+            fallbackDeptProducts.push(...getSeedProductsForDepartment(deptId));
+          }
+        }
+        setAllDepartmentsProducts([
+          ...combinedAllProducts,
+          ...fallbackDeptProducts,
+        ]);
         setAllActiveProducts(filterByDepartment(combinedAllProducts, 'grocery'));
         setPagedProducts(filterByDepartment(firstPage.products, 'grocery'));
         setLastDoc(firstPage.lastDoc);

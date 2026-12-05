@@ -9,6 +9,7 @@ import { OperationType, auth, db, handleFirestoreError } from '../lib/firebase';
 import type {
   Language,
   OneSignalPushConfig,
+  OrderDepartmentId,
   OrderRecord,
 } from '../types/grocery';
 import {
@@ -311,6 +312,7 @@ export async function triggerOrderStatusPushAdmin(params: {
       status: params.nextStatus,
       orderNumber: params.order.orderNumber,
       customerName: params.order.customerName,
+      departmentId: params.order.departmentId || 'grocery',
       orderSavings,
       lifetimeSavings,
       language: customerLang,
@@ -318,7 +320,9 @@ export async function triggerOrderStatusPushAdmin(params: {
 
     const appUrl =
       typeof window !== 'undefined' && window.location?.origin
-        ? `${window.location.origin}/?view=orders`
+        ? params.nextStatus === 'Delivered'
+          ? `${window.location.origin}/?tab=orders&delivered=${encodeURIComponent(params.order.orderNumber)}`
+          : `${window.location.origin}/?view=orders`
         : undefined;
 
     return await sendOneSignalNotification({
@@ -346,11 +350,15 @@ export async function sendTestPushAdmin(params: {
   externalUserId: string;
   subscriptionId?: string | null;
   language: Language;
+  departmentId?: OrderDepartmentId;
 }): Promise<PushSendResult> {
-  const copy = buildTestPushMessage(params.language);
+  const copy = buildTestPushMessage(
+    params.language,
+    params.departmentId || 'grocery'
+  );
   const appUrl =
     typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/?view=orders`
+      ? `${window.location.origin}/?tab=orders&delivered=SM-1042`
       : undefined;
 
   return sendOneSignalNotification({

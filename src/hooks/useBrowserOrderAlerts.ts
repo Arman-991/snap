@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   isIosSafariNonStandalone,
   sendMobileNotification,
+  sendOrderDeliveredSwNotification,
+  type OrderDeliveredSwPayload,
 } from '../utils/mobileNotifications';
 
 const BROWSER_ALERTS_OPTIN_KEY = 'bazar_fresh_browser_alerts_optin_v1';
@@ -119,9 +121,21 @@ export function useBrowserOrderAlerts() {
     [optedIn]
   );
 
+  const sendOrderDeliveredNotification = useCallback(
+    (
+      payload: OrderDeliveredSwPayload,
+      fallback?: { title: string; body: string; tag?: string }
+    ) => {
+      if (!optedIn) return;
+      void sendOrderDeliveredSwNotification(payload, fallback);
+    },
+    [optedIn]
+  );
+
   return {
     status,
     toggleAlerts,
     sendBrowserNotification,
+    sendOrderDeliveredNotification,
   };
 }

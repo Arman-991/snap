@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  LayoutGrid,
   Loader2,
   Power,
   Save,
@@ -12,11 +13,21 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  DepartmentId,
+  DepartmentOverride,
   Language,
   OneSignalPushConfig,
+  OrderDepartmentId,
   StoreSettings,
   UserProfile,
 } from '../../types/grocery';
+import {
+  DEFAULT_DEPARTMENTS_META,
+  buildDepartmentDeliveredMessage,
+  getDepartmentLabel,
+} from '../../utils/departmentsLogic';
+import { sendOrderDeliveredSwNotification } from '../../utils/mobileNotifications';
+import { fetchDepartmentsSettings } from '../../services/firestoreService';
 import { normalizeIraqiPhone } from '../../utils/supermarketLogic';
 import { resolveTargetUidFromInput } from '../../utils/oneSignalPushLogic';
 import {
@@ -29,6 +40,7 @@ import {
 } from '../../services/oneSignalPushService';
 import type { AdminDictionary } from '../i18n/adminTranslations';
 import {
+  saveDepartmentsSettingsAdmin,
   saveStoreSettingsAdmin,
   type AdminActor,
 } from '../services/adminFirestoreService';
@@ -65,12 +77,22 @@ export function SettingsTab({
   const [pushError, setPushError] = useState<string | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
 
-  // Test Push Notification state
+  // Test Delivered Notification state
+  const [testDepartment, setTestDepartment] =
+    useState<OrderDepartmentId>('grocery');
   const [testTarget, setTestTarget] = useState('');
   const [testSending, setTestSending] = useState(false);
+  const [testLocalSending, setTestLocalSending] = useState(false);
   const [testSuccess, setTestSuccess] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [backendHealth, setBackendHealth] = useState<PushBackendHealth | null>(null);
+
+  // Main Departments Active / Hidden toggles (settings/departments)
+  const [deptOverrides, setDeptOverrides] = useState<
+    Partial<Record<DepartmentId, DepartmentOverride>>
+  >({});
+  const [deptSavingId, setDeptSavingId] = useState<DepartmentId | null>(null);
+  const [deptSavedNotice, setDeptSavedNotice] = useState(false);
 
   useEffect(() => {
     setDraft(settings);
@@ -87,6 +109,14 @@ export function SettingsTab({
       .finally(() => {
         if (active) setPushLoading(false);
       });
+
+    fetchDepartmentsSettings()
+      .then((doc) => {
+        if (active && doc?.departments) {
+          setDeptOverrides(doc.departments);
+        }
+      })
+      .catch(() => undefined);
 
     checkPushBackendHealth()
       .then((health) => {
@@ -150,6 +180,30 @@ export function SettingsTab({
     await handleSave(next);
   };
 
+  const handleToggleDepartmentActive = async (deptId: DepartmentId) => {
+    const currentActive = deptOverrides[deptId]?.isActive !== false;
+    const nextMap: Partial<Record<DepartmentId, DepartmentOverride>> = {
+      ...deptOverrides,
+      [deptId]: {
+        ...deptOverrides[deptId],
+        isActive: !currentActive,
+      },
+    };
+    setDeptOverrides(nextMap);
+    setDeptSavingId(deptId);
+    setDeptSavedNotice(false);
+    try {
+      await saveDepartmentsSettingsAdmin(actor, nextMap);
+      setDeptSavedNotice(true);
+    } catch (err) {
+      setErrorText(
+        err instanceof Error ? err.message : 'Failed to update department visibility'
+      );
+    } finally {
+      setDeptSavingId(null);
+    }
+  };
+
   const handleSavePushConfig = async (override?: OneSignalPushConfig) => {
     const target = override ?? pushConfig;
     setPushError(null);
@@ -162,6 +216,60 @@ export function SettingsTab({
       setPushError(err instanceof Error ? err.message : 'Failed to save OneSignal settings');
     } finally {
       setPushSaving(false);
+    }
+  };
+
+  const handlePreviewLocalNotification = async () => {
+    setTestError(null);
+    setTestSuccess(null);
+
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setTestError(t.settings.oneSignalTestLocalUnsupported);
+      return;
+    }
+
+    setTestLocalSending(true);
+    try {
+      let permission = Notification.permission;
+      if (permission === 'default') {
+        permission = await Notification.requestPermission();
+      }
+      if (permission !== 'granted') {
+        setTestError(t.settings.oneSignalTestLocalDenied);
+        return;
+      }
+
+      const preview = buildDepartmentDeliveredMessage({
+        departmentId: testDepartment,
+        lang: language,
+        orderId: 'SM-1042',
+        savings: 2500,
+      });
+
+      const sent = await sendOrderDeliveredSwNotification(
+        {
+          orderId: 'SM-1042',
+          lang: language,
+          departmentId: testDepartment,
+          savings: 2500,
+          url: '/?tab=orders&delivered=SM-1042',
+        },
+        {
+          title: preview.title,
+          body: preview.body,
+          tag: `test-delivered-${testDepartment}`,
+        }
+      );
+
+      if (sent) {
+        setTestSuccess(t.settings.oneSignalTestLocalSent);
+      } else {
+        setTestError(t.settings.oneSignalTestLocalUnsupported);
+      }
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'Preview failed');
+    } finally {
+      setTestLocalSending(false);
     }
   };
 
@@ -191,6 +299,7 @@ export function SettingsTab({
         externalUserId: resolved.uid,
         subscriptionId: resolved.matchedUser?.onesignalSubscriptionId ?? null,
         language: targetLang,
+        departmentId: testDepartment,
       });
       if (result.ok) {
         setTestSuccess(t.settings.oneSignalTestSent);
@@ -203,6 +312,23 @@ export function SettingsTab({
       setTestSending(false);
     }
   };
+
+  const testDeptOptions: Array<{ id: OrderDepartmentId; label: string }> = [
+    { id: 'grocery', label: t.settings.testDeptGrocery },
+    { id: 'food-restaurants', label: t.settings.testDeptFood },
+    { id: 'clothes', label: t.settings.testDeptClothes },
+    { id: 'cosmetics', label: t.settings.testDeptCosmetics },
+    { id: 'home', label: t.settings.testDeptHome },
+    { id: 'electronics', label: t.settings.testDeptElectronics },
+    { id: 'mixed', label: t.settings.testDeptMixed },
+  ];
+
+  const liveDeliveredPreview = buildDepartmentDeliveredMessage({
+    departmentId: testDepartment,
+    lang: language,
+    orderId: 'SM-1042',
+    savings: 2500,
+  });
 
   return (
     <div className="space-y-6">
@@ -315,6 +441,90 @@ export function SettingsTab({
                 : t.settings.lowBandwidthOff}
             </span>
           </button>
+        </div>
+      </section>
+
+      {/* Main Departments Active / Hidden Toggles on Radial Launch Hub */}
+      <section
+        data-testid="departments-visibility-card"
+        className="space-y-4 rounded-xl border border-[#E4E7E2] bg-white p-5"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#B9E2CB] bg-[#EBF7F0] text-[#15663C]">
+              <LayoutGrid className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-[#141A15]">
+                {language === 'ku'
+                  ? 'بەشە سەرەکییەکانی هەب (چالاک / شاراوە)'
+                  : language === 'ar'
+                    ? 'الأقسام الرئيسية في الشاشة الافتتاحية (مفعّل / مخفي)'
+                    : 'Main Hub Departments (Active / Hidden)'}
+              </h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#5B665D] sm:text-sm">
+                {language === 'ku'
+                  ? 'هەر کاتێک بتەوێت دەتوانیت بەشە نوێیەکان چالاک بکەیت یان بیشاریتەوە — سوپەرمارکێت هەمیشە چالاکە.'
+                  : language === 'ar'
+                    ? 'فعّل أو أخفِ الأقسام الخمسة الجديدة في أي وقت — السوبرماركت يبقى مفعلاً دائماً.'
+                    : 'Toggle any of the 5 additional storefront departments active or hidden on the Radial Launch Hub — Grocery always stays live.'}
+              </p>
+            </div>
+          </div>
+          {deptSavedNotice && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#EBF7F0] px-2.5 py-1 text-xs font-semibold text-[#15663C]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {t.common.saved}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {DEFAULT_DEPARTMENTS_META.filter((d) => d.id !== 'grocery').map(
+            (dept) => {
+              const isActive = deptOverrides[dept.id]?.isActive !== false;
+              const isBusy = deptSavingId === dept.id;
+              return (
+                <div
+                  key={dept.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E4E7E2] bg-[#FAFBF9] px-3.5 py-2.5"
+                >
+                  <span className="truncate text-sm font-semibold text-[#141A15]">
+                    {getDepartmentLabel(dept, language)}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isActive}
+                    data-testid={`dept-toggle-${dept.id}`}
+                    disabled={isBusy}
+                    onClick={() => void handleToggleDepartmentActive(dept.id)}
+                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-bold transition-colors ${
+                      isActive
+                        ? 'bg-[#15663C] text-white hover:bg-[#115331]'
+                        : 'border border-[#D4DAD2] bg-white text-[#5B665D] hover:bg-[#F3F5F2]'
+                    }`}
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : isActive ? (
+                      language === 'ku'
+                        ? 'چالاک'
+                        : language === 'ar'
+                          ? 'مفعّل'
+                          : 'Active'
+                    ) : language === 'ku' ? (
+                      'شاراوە'
+                    ) : language === 'ar' ? (
+                      'مخفي'
+                    ) : (
+                      'Hidden'
+                    )}
+                  </button>
+                </div>
+              );
+            }
+          )}
         </div>
       </section>
 
@@ -708,8 +918,8 @@ export function SettingsTab({
           </div>
         </form>
 
-        {/* Send Test Notification */}
-        <div className="space-y-3 border-t border-[#ECEFE9] pt-4">
+        {/* Test Delivered Notification */}
+        <div className="space-y-4 border-t border-[#ECEFE9] pt-4">
           <div>
             <h4 className="text-sm font-semibold text-[#141A15]">
               {t.settings.oneSignalTestTitle}
@@ -731,6 +941,67 @@ export function SettingsTab({
               <span>{testSuccess}</span>
             </div>
           )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,220px)_1fr]">
+            <div>
+              <label
+                htmlFor="test-notif-department"
+                className="mb-1.5 block text-xs font-semibold text-[#3C463E]"
+              >
+                {t.settings.oneSignalTestDepartmentLabel}
+              </label>
+              <select
+                id="test-notif-department"
+                data-testid="test-notif-department-select"
+                value={testDepartment}
+                onChange={(e) => {
+                  setTestDepartment(e.target.value as OrderDepartmentId);
+                  setTestError(null);
+                  setTestSuccess(null);
+                }}
+                className="min-h-[48px] w-full rounded-lg border border-[#D4DAD2] bg-white px-3 text-sm font-semibold text-[#141A15] focus:border-[#15663C] focus:outline-none"
+              >
+                {testDeptOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div
+              data-testid="test-notif-preview"
+              dir={liveDeliveredPreview.dir}
+              className="rounded-xl border border-[#DCE6DF] bg-[#F7FBF8] px-4 py-3 text-start"
+            >
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#3C664D]">
+                {t.settings.oneSignalTestPreviewLabel}
+              </p>
+              <p className="mt-1 font-display text-sm font-bold text-[#141A15]">
+                {liveDeliveredPreview.title}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#3B443D]">
+                {liveDeliveredPreview.body}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="test-notif-local-sw-btn"
+              disabled={testLocalSending}
+              onClick={() => void handlePreviewLocalNotification()}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#15663C] px-4 text-xs font-semibold text-white hover:bg-[#115331] disabled:opacity-60"
+            >
+              {testLocalSending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <BellRing className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{t.settings.oneSignalTestLocalBtn}</span>
+            </button>
+          </div>
 
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <input

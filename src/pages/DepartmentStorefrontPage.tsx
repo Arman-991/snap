@@ -1,30 +1,55 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, LayoutGrid, Search, ShoppingBag, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Heart,
+  LayoutGrid,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { CategoryHorizontalSlider } from '../components/CategoryHorizontalSlider';
 import { ProductCard } from '../components/ProductCard';
+import {
+  ProductOptionsSheet,
+  type ConfirmedProductOptions,
+} from '../components/ProductOptionsSheet';
+import type { AddWithOptionsInput } from '../context/CartContext';
 import { getNameByLang } from '../i18n/format';
 import type { TranslationDictionary } from '../i18n/translations';
 import type {
   Category,
   DepartmentConfigItem,
   Language,
+  OrderRecord,
   Product,
 } from '../types/grocery';
 import {
   getDepartmentFallbackSvgDataUri,
   getDepartmentLabel,
 } from '../utils/departmentsLogic';
+import { triggerFlyToBasket } from '../utils/flyToBasket';
+import {
+  buildForYouFeed,
+  computePreviouslyOrderedMap,
+} from '../utils/forYouLogic';
+import { resolveProductFallbackPhotoUrl } from '../utils/productFallbackMedia';
 import { matchesProductSearch } from '../utils/supermarketLogic';
 
 interface DepartmentStorefrontPageProps {
   department: DepartmentConfigItem;
   categories: Category[];
   products: Product[];
+  orders: OrderRecord[];
+  favoriteIds: string[];
   language: Language;
   t: TranslationDictionary;
+  lowBandwidthSvgOnly?: boolean;
   getQuantity: (productId: string) => number;
   isFavorite: (productId: string) => boolean;
   onToggleFavorite: (productId: string) => void;
   onIncrement: (product: Product) => void;
+  onAddWithOptions: (product: Product, options: AddWithOptionsInput) => void;
   onDecrement: (product: Product) => void;
   onOpenDetail: (product: Product) => void;
   onOpenGrocery: () => void;
@@ -35,12 +60,16 @@ export function DepartmentStorefrontPage({
   department,
   categories,
   products,
+  orders,
+  favoriteIds,
   language,
   t,
+  lowBandwidthSvgOnly = false,
   getQuantity,
   isFavorite,
   onToggleFavorite,
   onIncrement,
+  onAddWithOptions,
   onDecrement,
   onOpenDetail,
   onOpenGrocery,
@@ -49,12 +78,47 @@ export function DepartmentStorefrontPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [imgFailed, setImgFailed] = useState(false);
+  const [optionsTarget, setOptionsTarget] = useState<{
+    product: Product;
+    sourceEl: HTMLElement | null;
+  } | null>(null);
+
+  // Reset search & selected sub-category cleanly whenever switching departments
+  useEffect(() => {
+    setSearchQuery('');
+    setSelectedCategoryId('all');
+    setImgFailed(false);
+    setOptionsTarget(null);
+  }, [department.id]);
 
   const label = getDepartmentLabel(department, language);
   const avatarSrc =
     !imgFailed && department.imageUrl
       ? department.imageUrl
       : getDepartmentFallbackSvgDataUri(department.id);
+
+  const orderedStatsMap = useMemo(
+    () => computePreviouslyOrderedMap(orders),
+    [orders]
+  );
+
+  const forYouFeed = useMemo(
+    () =>
+      buildForYouFeed({
+        allProducts: products,
+        orders,
+        favoriteIds,
+      }),
+    [favoriteIds, orders, products]
+  );
+
+  const isForYouMode =
+    selectedCategoryId === 'all' && searchQuery.trim().length === 0;
+
+  const selectedCategory = useMemo(
+    () => categories.find((cat) => cat.id === selectedCategoryId) ?? null,
+    [categories, selectedCategoryId]
+  );
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -71,145 +135,209 @@ export function DepartmentStorefrontPage({
     });
   }, [products, searchQuery, selectedCategoryId]);
 
+  const handleRequestOptions = (product: Product, sourceEl: HTMLElement) => {
+    setOptionsTarget({ product, sourceEl });
+  };
+
+  const handleConfirmOptions = (
+    product: Product,
+    selection: ConfirmedProductOptions
+  ) => {
+    const sourceEl = optionsTarget?.sourceEl ?? null;
+    onAddWithOptions(product, {
+      ...selection,
+      quantityDelta: 1,
+    });
+    setOptionsTarget(null);
+
+    const flyImageUrl =
+      product.imageUrl?.trim() ||
+      resolveProductFallbackPhotoUrl(product, categories);
+    if (sourceEl) {
+      triggerFlyToBasket({
+        sourceEl,
+        imageUrl: flyImageUrl,
+      });
+    }
+  };
+
+  const renderProductCard = (product: Product) => (
+    <ProductCard
+      key={product.id}
+      product={product}
+      categories={categories}
+      quantity={getQuantity(product.id)}
+      language={language}
+      t={t}
+      isFavorite={isFavorite(product.id)}
+      orderedCount={orderedStatsMap.get(product.id)?.orderCount ?? 0}
+      onToggleFavorite={onToggleFavorite}
+      onIncrement={onIncrement}
+      onDecrement={onDecrement}
+      onRequestOptions={handleRequestOptions}
+      onOpenDetail={onOpenDetail}
+    />
+  );
+
   return (
-    <main
-      data-testid={`department-page-${department.id}`}
-      className="animate-dept-page-enter w-full space-y-4 px-3 pt-4 pb-6"
-    >
-      {/* Department Hero Header */}
-      <section className="flex items-center gap-3.5 rounded-2xl border border-emerald-100 bg-gradient-to-br from-white via-[#F7FBF8] to-[#ECFDF5] p-4 shadow-xs">
-        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-emerald-100 bg-white p-1.5 shadow-sm">
-          <img
-            src={avatarSrc}
-            alt={label}
-            onError={() => setImgFailed(true)}
-            className="h-full w-full rounded-full object-cover"
+    <>
+      <main
+        data-testid={`department-page-${department.id}`}
+        className="animate-dept-page-enter w-full space-y-4 px-3 pt-3.5 pb-6"
+      >
+      {/* Search Bar — Instant trilingual search inside the active department */}
+      {products.length > 0 && (
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+            aria-hidden="true"
           />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate font-display text-lg font-extrabold text-[#141A15]">
-              {label}
-            </h1>
-            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-              {department.isActive
-                ? t.hub.openBadge
-                : t.hub.departmentClosedBadge}
-            </span>
-          </div>
-          {products.length > 0 && (
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-              {products.length} {t.storefront.itemsCount}
-            </p>
+          <input
+            type="search"
+            data-testid={`dept-search-${department.id}`}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t.hub.departmentSearchPlaceholder}
+            className="min-h-[46px] w-full rounded-2xl border border-gray-200 bg-white pe-10 ps-10 text-sm text-[#141A15] shadow-2xs focus:border-emerald-500 focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label={t.storefront.clearSearch}
+              onClick={() => setSearchQuery('')}
+              className="absolute end-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           )}
         </div>
-      </section>
+      )}
 
       {products.length > 0 ? (
         <>
-          {/* Live Search Bar */}
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.hub.departmentSearchPlaceholder}
-              className="min-h-[44px] w-full rounded-2xl border border-gray-200 bg-white pe-10 ps-10 text-sm text-[#141A15] shadow-2xs focus:border-emerald-500 focus:outline-none"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label={t.storefront.clearSearch}
-                onClick={() => setSearchQuery('')}
-                className="absolute end-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          {/* Department Category Filter Pills */}
+          {/* 2.5-Card Horizontal Peeking Category Slider (starts with "For You") */}
           {categories.length > 0 && (
-            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryId('all')}
-                className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-colors active:scale-95 ${
-                  selectedCategoryId === 'all'
-                    ? 'bg-emerald-600 text-white'
-                    : 'border border-gray-200 bg-white text-slate-700'
-                }`}
-              >
-                {t.storefront.allSubcategories}
-              </button>
-              {categories.map((cat) => {
-                const active = selectedCategoryId === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategoryId(cat.id)}
-                    className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-bold transition-colors active:scale-95 ${
-                      active
-                        ? 'bg-emerald-600 text-white'
-                        : 'border border-gray-200 bg-white text-slate-700'
-                    }`}
-                  >
-                    {getNameByLang(cat, language)}
-                  </button>
-                );
-              })}
-            </div>
+            <CategoryHorizontalSlider
+              categories={categories}
+              selectedCategoryId={selectedCategoryId}
+              language={language}
+              t={t}
+              lowBandwidthMode={lowBandwidthSvgOnly}
+              titleOverride={label}
+              onSelectCategory={(categoryId) => setSelectedCategoryId(categoryId)}
+            />
           )}
 
-          {/* Live Department Product Grid */}
-          {filteredProducts.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2.5">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  categories={categories}
-                  quantity={getQuantity(product.id)}
-                  language={language}
-                  t={t}
-                  isFavorite={isFavorite(product.id)}
-                  onToggleFavorite={onToggleFavorite}
-                  onIncrement={onIncrement}
-                  onDecrement={onDecrement}
-                  onOpenDetail={onOpenDetail}
-                />
-              ))}
+          {/* Product Feed: "For You" default vs Selected Category / Search */}
+          {isForYouMode ? (
+            <div className="space-y-5">
+              {forYouFeed.hasPersonalItems && (
+                <section
+                  aria-label={t.categoriesPage.forYouSectionHeader}
+                  className="space-y-2.5"
+                >
+                  <div className="flex items-center gap-1.5 px-0.5">
+                    <Heart
+                      className="h-4 w-4 fill-rose-500 text-rose-500"
+                      aria-hidden="true"
+                    />
+                    <h2 className="font-display text-sm font-extrabold text-[#141A15]">
+                      {t.categoriesPage.forYouSectionHeader}
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {forYouFeed.personalItems.map(({ product }) =>
+                      renderProductCard(product)
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {forYouFeed.discoveryItems.length > 0 && (
+                <section
+                  aria-label={
+                    forYouFeed.hasPersonalItems
+                      ? t.categoriesPage.morePopularHeader
+                      : t.categoriesPage.popularDealsHeader
+                  }
+                  className="space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles
+                        className="h-4 w-4 text-emerald-600"
+                        aria-hidden="true"
+                      />
+                      <h2 className="font-display text-sm font-extrabold text-[#141A15]">
+                        {forYouFeed.hasPersonalItems
+                          ? t.categoriesPage.morePopularHeader
+                          : t.categoriesPage.popularDealsHeader}
+                      </h2>
+                    </div>
+                    <span className="text-xs font-semibold text-gray-500 tabular-nums">
+                      {products.length} {t.storefront.itemsCount}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {forYouFeed.discoveryItems.map(renderProductCard)}
+                  </div>
+                </section>
+              )}
             </div>
           ) : (
-            <div className="rounded-2xl border border-gray-200 bg-white p-6 text-center">
-              <p className="font-display text-sm font-bold text-[#141A15]">
-                {t.storefront.emptyTitle}
-              </p>
-              <p className="mt-1 text-xs text-gray-500">
-                {t.storefront.emptyBody}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategoryId('all');
-                }}
-                className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded-full bg-emerald-600 px-4 text-xs font-bold text-white active:scale-95"
-              >
-                {t.storefront.resetFilters}
-              </button>
-            </div>
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <h2 className="truncate font-display text-sm font-extrabold text-[#141A15]">
+                  {selectedCategory
+                    ? getNameByLang(selectedCategory, language)
+                    : label}
+                  <span className="ms-1.5 text-xs font-semibold text-gray-500 tabular-nums">
+                    ({filteredProducts.length})
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategoryId('all');
+                    setSearchQuery('');
+                  }}
+                  className="min-h-[36px] shrink-0 rounded-lg px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 active:scale-95"
+                >
+                  {t.categoriesPage.backToForYou}
+                </button>
+              </div>
+
+              {filteredProducts.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {filteredProducts.map(renderProductCard)}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-gray-200 bg-white p-6 text-center">
+                  <p className="font-display text-sm font-bold text-[#141A15]">
+                    {t.storefront.emptyTitle}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {t.storefront.emptyBody}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategoryId('all');
+                    }}
+                    className="mt-3 inline-flex min-h-[42px] items-center justify-center rounded-full bg-emerald-600 px-4 text-xs font-bold text-white active:scale-95"
+                  >
+                    {t.storefront.resetFilters}
+                  </button>
+                </div>
+              )}
+            </section>
           )}
         </>
       ) : (
-        /* Clean Open & Ready Department Card for Departments Awaiting Catalog */
+        /* Fallback when an admin has deactivated all items in a department */
         <section className="flex flex-col items-center rounded-3xl border border-gray-100 bg-white px-5 py-8 text-center shadow-xs">
-          <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border border-emerald-100 bg-[#F4F8F6] p-2.5 shadow-sm">
+          <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-emerald-100 bg-[#F4F8F6] p-2 shadow-sm">
             <img
               src={avatarSrc}
               alt={label}
@@ -246,12 +374,25 @@ export function DepartmentStorefrontPage({
               onClick={onOpenHub}
               className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-gray-200 bg-[#F8FAFC] px-5 text-xs font-bold text-slate-700 transition-transform duration-150 hover:bg-gray-100 active:scale-[0.98]"
             >
-              <LayoutGrid className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <LayoutGrid
+                className="h-4 w-4 shrink-0 text-emerald-700"
+                aria-hidden="true"
+              />
               <span>{t.hub.backToAllDepartments}</span>
             </button>
           </div>
         </section>
       )}
-    </main>
+
+      </main>
+
+      {/* Fast Slide-Up Options Picker (Sizes/Colors, Food Add-ons/Note, Variants) */}
+      <ProductOptionsSheet
+        product={optionsTarget?.product ?? null}
+        language={language}
+        onClose={() => setOptionsTarget(null)}
+        onConfirm={handleConfirmOptions}
+      />
+    </>
   );
 }

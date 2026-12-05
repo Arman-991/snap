@@ -3,8 +3,15 @@ import {
   DEFAULT_15_CATEGORIES,
   resolveDefaultPhotoForCategory,
 } from '../data/defaultCategories';
-import type { Category, OrderRecord, Product, Subcategory } from '../types/grocery';
+import type {
+  Category,
+  DepartmentId,
+  OrderRecord,
+  Product,
+  Subcategory,
+} from '../types/grocery';
 import { isProductInStock, matchesProductSectionFlag } from './adminLogic';
+import { resolveDepartmentId } from './departmentsLogic';
 import {
   mapSlugToStandardCategoryId,
   normalizeCategorySlugKey,
@@ -13,6 +20,7 @@ import { normalizeDigits, normalizeSearchText } from './supermarketLogic';
 
 export const EXCEL_IMPORT_HEADERS = [
   'id',
+  'departmentId',
   'categoryId',
   'subcategory',
   'nameKu',
@@ -230,13 +238,80 @@ function normalizeHeaderKey(header: string): string {
     .replace(/[\s_\-().]+/g, '');
 }
 
+function parseExcelDepartmentId(raw: unknown): DepartmentId | null {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toLowerCase();
+  if (!cleaned) return null;
+  const compact = cleaned.replace(/[\s_&/-]+/g, '');
+  if (
+    compact === 'foodrestaurants' ||
+    compact === 'food' ||
+    compact === 'restaurant' ||
+    compact === 'restaurants' ||
+    cleaned.includes('چێشتخانە') ||
+    cleaned.includes('خواردن') ||
+    cleaned.includes('مطعم') ||
+    cleaned.includes('مطاعم')
+  ) {
+    return 'food-restaurants';
+  }
+  if (
+    compact === 'clothes' ||
+    compact === 'clothing' ||
+    compact === 'fashion' ||
+    cleaned.includes('جلوبەرگ') ||
+    cleaned.includes('ملابس')
+  ) {
+    return 'clothes';
+  }
+  if (
+    compact === 'cosmetics' ||
+    compact === 'beauty' ||
+    cleaned.includes('جوانکاری') ||
+    cleaned.includes('تجميل')
+  ) {
+    return 'cosmetics';
+  }
+  if (
+    compact === 'home' ||
+    compact === 'household' ||
+    compact === 'homeware' ||
+    cleaned.includes('کەلوپەلی ماڵ') ||
+    cleaned.includes('المنزل')
+  ) {
+    return 'home';
+  }
+  if (
+    compact === 'electronics' ||
+    compact === 'tech' ||
+    cleaned.includes('ئەلیکترۆنی') ||
+    cleaned.includes('إلكترونيات') ||
+    cleaned.includes('الكترونيات')
+  ) {
+    return 'electronics';
+  }
+  if (
+    compact === 'grocery' ||
+    compact === 'supermarket' ||
+    cleaned.includes('سوپەرمارکێت') ||
+    cleaned.includes('سوبرماركت')
+  ) {
+    return 'grocery';
+  }
+  return null;
+}
+
 const HEADER_ALIASES: Record<string, string> = {
   id: 'id',
   productid: 'id',
   sku: 'id',
+  departmentid: 'departmentId',
+  department: 'departmentId',
+  mainsection: 'departmentId',
+  sectionid: 'departmentId',
   categoryid: 'categoryId',
   category: 'categoryId',
-  department: 'categoryId',
   subcategory: 'subcategory',
   subcategoryid: 'subcategory',
   nameku: 'nameKu',
@@ -272,6 +347,8 @@ const CATEGORY_REF_HEADER_ALIASES: Record<string, string> = {
   categoryid: 'id',
   id: 'id',
   slug: 'id',
+  departmentid: 'departmentId',
+  department: 'departmentId',
   nameku: 'nameKu',
   kurdishname: 'nameKu',
   namear: 'nameAr',
@@ -434,6 +511,7 @@ function parseCategoriesReferenceSheet(
     const explicitImg = convertGoogleDriveImageUrl(String(getVal(row, 'imageUrl') ?? '')).url;
     const defaultPhoto = resolveDefaultPhotoForCategory(stub);
     const icon = String(getVal(row, 'icon') ?? '').trim() || explicitImg || defaultPhoto;
+    const refDepartmentId = parseExcelDepartmentId(getVal(row, 'departmentId')) ?? 'grocery';
 
     parsed.push({
       ...stub,
@@ -442,6 +520,7 @@ function parseCategoriesReferenceSheet(
       subcategories,
       sortOrder,
       isActive,
+      departmentId: refDepartmentId,
     });
   }
 
@@ -495,7 +574,10 @@ function isSummaryOrTotalsRow(
 }
 
 interface SmartCategoryResolver {
-  resolve: (rawCategory: string) => string;
+  resolve: (
+    rawCategory: string,
+    explicitDept?: DepartmentId | null
+  ) => { categoryId: string; departmentId: DepartmentId };
   getAutoCreatedCategories: () => Category[];
 }
 
@@ -591,17 +673,35 @@ function createSmartCategoryResolver(
     return byName ?? null;
   };
 
-  const resolve = (rawCategory: string): string => {
+  const resolve = (
+    rawCategory: string,
+    explicitDept?: DepartmentId | null
+  ): { categoryId: string; departmentId: DepartmentId } => {
     const trimmed = rawCategory.trim();
 
-    // Blank category cell -> default to first active category or standard 'groceries'
+    // Blank category cell -> default to first active category in explicitDept, or standard 'groceries'
     if (!trimmed) {
+      if (explicitDept && explicitDept !== 'grocery') {
+        const deptCat = existingCategories.find(
+          (c) => resolveDepartmentId(c.departmentId) === explicitDept
+        );
+        return {
+          categoryId: deptCat?.id ?? `${explicitDept}-general`,
+          departmentId: explicitDept,
+        };
+      }
       if (existingCategories.length > 0) {
-        return existingCategories[0].id;
+        return {
+          categoryId: existingCategories[0].id,
+          departmentId: resolveDepartmentId(existingCategories[0].departmentId),
+        };
       }
       const groceriesDefault =
         DEFAULT_15_CATEGORIES.find((c) => c.id === 'groceries') ?? DEFAULT_15_CATEGORIES[0];
-      return queueAutoCreate(groceriesDefault);
+      return {
+        categoryId: queueAutoCreate({ ...groceriesDefault, departmentId: 'grocery' }),
+        departmentId: 'grocery',
+      };
     }
 
     const lower = trimmed.toLowerCase();
@@ -611,7 +711,12 @@ function createSmartCategoryResolver(
 
     // STEP 1: Exact match on existing category ID (case-insensitive, trimmed)
     const exactMatch = byLowerId.get(lower);
-    if (exactMatch) return exactMatch.id;
+    if (exactMatch) {
+      return {
+        categoryId: exactMatch.id,
+        departmentId: explicitDept ?? resolveDepartmentId(exactMatch.departmentId),
+      };
+    }
 
     // STEP 2: Normalized slug match (treat '-', '_', '&', spaces as equivalent + standard aliases)
     const slugMatch =
@@ -620,11 +725,21 @@ function createSmartCategoryResolver(
         ? byLowerId.get(standardId.toLowerCase()) ??
           bySlug.get(normalizeCategorySlugKey(standardId))
         : undefined);
-    if (slugMatch) return slugMatch.id;
+    if (slugMatch) {
+      return {
+        categoryId: slugMatch.id,
+        departmentId: explicitDept ?? resolveDepartmentId(slugMatch.departmentId),
+      };
+    }
 
     // STEP 3: Match against existing category nameEn, nameKu, or nameAr
     const nameMatch = byNameKey.get(slugKey) ?? byNameKey.get(normText);
-    if (nameMatch) return nameMatch.id;
+    if (nameMatch) {
+      return {
+        categoryId: nameMatch.id,
+        departmentId: explicitDept ?? resolveDepartmentId(nameMatch.departmentId),
+      };
+    }
 
     // STEP 4A: Auto-create from workbook's Categories_Reference sheet (if present)
     const fromRefSheet = findInCandidatePool(
@@ -641,6 +756,7 @@ function createSmartCategoryResolver(
         mapSlugToStandardCategoryId(fromRefSheet.id),
         DEFAULT_15_CATEGORIES
       );
+      const mergedDept = explicitDept ?? resolveDepartmentId(fromRefSheet.departmentId);
       const merged: Category = defaultMatch
         ? {
             ...defaultMatch,
@@ -653,20 +769,29 @@ function createSmartCategoryResolver(
                 ? fromRefSheet.subcategories
                 : defaultMatch.subcategories,
             sortOrder: fromRefSheet.sortOrder || defaultMatch.sortOrder,
+            departmentId: mergedDept,
           }
-        : fromRefSheet;
-      return queueAutoCreate(merged);
+        : { ...fromRefSheet, departmentId: mergedDept };
+      return {
+        categoryId: queueAutoCreate(merged),
+        departmentId: mergedDept,
+      };
     }
 
-    // STEP 4B: Auto-create from our 15 standard supermarket categories
-    const fromDefaults = findInCandidatePool(
-      trimmed,
-      slugKey,
-      standardId,
-      DEFAULT_15_CATEGORIES
-    );
-    if (fromDefaults) {
-      return queueAutoCreate(fromDefaults);
+    // STEP 4B: Auto-create from our 15 standard supermarket categories (when grocery or unspecified)
+    if (!explicitDept || explicitDept === 'grocery') {
+      const fromDefaults = findInCandidatePool(
+        trimmed,
+        slugKey,
+        standardId,
+        DEFAULT_15_CATEGORIES
+      );
+      if (fromDefaults) {
+        return {
+          categoryId: queueAutoCreate({ ...fromDefaults, departmentId: 'grocery' }),
+          departmentId: 'grocery',
+        };
+      }
     }
 
     // STEP 5: Auto-create a clean custom category so import NEVER blocks with "Unknown categoryId"
@@ -680,6 +805,7 @@ function createSmartCategoryResolver(
       nameKu: label,
       nameAr: label,
     });
+    const finalDept = explicitDept ?? 'grocery';
     const customCategory: Category = {
       id: safeId,
       nameKu: label,
@@ -690,8 +816,12 @@ function createSmartCategoryResolver(
       subcategories: [],
       sortOrder: Math.min(1000, nextSortOrder++),
       isActive: true,
+      departmentId: finalDept,
     };
-    return queueAutoCreate(customCategory);
+    return {
+      categoryId: queueAutoCreate(customCategory),
+      departmentId: finalDept,
+    };
   };
 
   return {
@@ -815,6 +945,7 @@ export function parseExcelOrCsvProducts(
     }
 
     const rawId = String(getCell(rowArr, 'id') ?? '').trim();
+    const rawDepartment = String(getCell(rowArr, 'departmentId') ?? '').trim();
     const rawCategory = String(getCell(rowArr, 'categoryId') ?? '').trim();
     const rawSubcategory = String(getCell(rowArr, 'subcategory') ?? '').trim();
     const rawNameKu = String(getCell(rowArr, 'nameKu') ?? '').trim();
@@ -903,7 +1034,9 @@ export function parseExcelOrCsvProducts(
     }
 
     // Smart 5-step category matching & auto-creation (never rejects for Unknown categoryId)
-    const resolvedCategoryId = categoryResolver.resolve(rawCategory);
+    const explicitDept = parseExcelDepartmentId(rawDepartment);
+    const { categoryId: resolvedCategoryId, departmentId: resolvedDepartmentId } =
+      categoryResolver.resolve(rawCategory, explicitDept);
 
     if (wasConverted) {
       convertedDriveLinksCount += 1;
@@ -936,6 +1069,7 @@ export function parseExcelOrCsvProducts(
 
     const product: Product = {
       id: resolvedId,
+      departmentId: resolvedDepartmentId,
       categoryId: resolvedCategoryId,
       subcategoryId,
       nameKu,
@@ -1011,6 +1145,7 @@ function buildCategoriesReferenceRows(categories: Category[]): Array<Record<stri
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((cat) => ({
       categoryId: cat.id,
+      departmentId: resolveDepartmentId(cat.departmentId),
       nameKu: cat.nameKu,
       nameAr: cat.nameAr,
       nameEn: cat.nameEn,
@@ -1031,6 +1166,7 @@ export function buildProductsExcelTemplateWorkbook(categories: Category[]): Uint
   const sampleRows = [
     {
       id: 'p-tomato-erbil-1kg',
+      departmentId: 'grocery',
       categoryId: firstCatId,
       subcategory: 'vegetables',
       nameKu: 'تەماتەی هەولێری تازە',
@@ -1049,6 +1185,7 @@ export function buildProductsExcelTemplateWorkbook(categories: Category[]): Uint
     },
     {
       id: 'p-milk-fresh-1l',
+      departmentId: 'grocery',
       categoryId: secondCatId,
       subcategory: 'milk',
       nameKu: 'شیری تازە ١ لیتر',
@@ -1138,6 +1275,7 @@ export function buildWeeklyBackupWorkbook(
       const savings = computeQuickAddSavings(p.ourPrice, p.marketPrice);
       return {
         id: p.id,
+        departmentId: resolveDepartmentId(p.departmentId),
         categoryId: p.categoryId,
         subcategory: p.subcategoryId || 'general',
         nameKu: sanitizeSpreadsheetCell(p.nameKu),

@@ -321,8 +321,37 @@ export function CartDrawer({
 
               {/* Cart Items List */}
               <ul className="divide-y divide-[#ECEFEA]">
-                {lines.map(({ product, quantity, lineTotal }) => {
+                {lines.map((line) => {
+                  const {
+                    product,
+                    quantity,
+                    lineTotal,
+                    selectedSize,
+                    selectedColor,
+                    selectedVariant,
+                    selectedOptionLabel,
+                    selectedAddons,
+                    addonsUnitTotal,
+                    kitchenNote,
+                  } = line;
                   const name = getNameByLang(product, language);
+                  const unitPriceWithAddons =
+                    product.ourPrice + (addonsUnitTotal ?? 0);
+                  const optionChips = [
+                    selectedSize,
+                    selectedColor,
+                    selectedVariant,
+                  ].filter((v): v is string => Boolean(v && v.trim()));
+                  const hasStructuredExtras =
+                    (selectedAddons && selectedAddons.length > 0) ||
+                    Boolean(kitchenNote);
+                  const optionSummary =
+                    optionChips.length > 0
+                      ? optionChips.join(' · ')
+                      : !hasStructuredExtras && selectedOptionLabel
+                        ? selectedOptionLabel
+                        : '';
+
                   return (
                     <li key={product.id} className="flex gap-3 py-3.5">
                       <ProductMediaImage
@@ -341,9 +370,30 @@ export function CartDrawer({
                             <p className="text-xs text-[#616B63]">
                               <bdi dir="ltr">{product.size}</bdi> ·{' '}
                               <bdi className="tabular-nums">
-                                {formatIqd(product.ourPrice, language)}
+                                {formatIqd(unitPriceWithAddons, language)}
                               </bdi>
                             </p>
+                            {optionSummary && (
+                              <p
+                                data-testid={`cart-line-option-${product.id}`}
+                                className="mt-0.5 text-[11px] font-semibold text-emerald-700"
+                              >
+                                {optionSummary}
+                              </p>
+                            )}
+                            {selectedAddons && selectedAddons.length > 0 && (
+                              <p className="mt-0.5 text-[11px] text-[#4E5750]">
+                                +{' '}
+                                {selectedAddons
+                                  .map((a) => getNameByLang(a, language))
+                                  .join(', ')}
+                              </p>
+                            )}
+                            {kitchenNote && (
+                              <p className="mt-0.5 text-[11px] italic text-[#5B665D]">
+                                “{kitchenNote}”
+                              </p>
+                            )}
                           </div>
                           <button
                             type="button"

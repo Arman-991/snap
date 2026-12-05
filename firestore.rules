@@ -86,6 +86,10 @@ service cloud.firestore {
       return deptId in ['grocery', 'food-restaurants', 'clothes', 'cosmetics', 'home', 'electronics'];
     }
 
+    function isValidOrderDepartmentId(deptId) {
+      return isValidDepartmentId(deptId) || deptId == 'mixed';
+    }
+
     function isValidDepartmentOverride(entry) {
       return entry is map &&
         entry.keys().hasOnly(['imageUrl', 'isActive']) &&
@@ -197,7 +201,11 @@ service cloud.firestore {
           'id', 'categoryId', 'subcategoryId', 'nameKu', 'nameAr', 'nameEn',
           'size', 'ourPrice', 'marketPrice', 'marketPriceNote', 'marketPriceUpdatedAt',
           'imageUrl', 'section', 'inStock', 'showInDeals', 'showInPopular', 'isNew',
-          'isActive', 'departmentId', 'createdAt', 'updatedAt'
+          'isActive', 'departmentId', 'restaurantName', 'prepTime',
+          'descriptionKu', 'descriptionAr', 'descriptionEn', 'addons',
+          'brand', 'warranty', 'sizes', 'colors', 'variants',
+          'material', 'dimensions', 'isFragile', 'colorSwatches',
+          'createdAt', 'updatedAt'
         ]) &&
         data.id == productId &&
         isValidId(data.categoryId) &&
@@ -218,6 +226,41 @@ service cloud.firestore {
         (!('isNew' in data) || data.isNew is bool) &&
         data.isActive is bool &&
         (!('departmentId' in data) || isValidDepartmentId(data.departmentId)) &&
+        (!('restaurantName' in data) || (data.restaurantName is string && data.restaurantName.size() <= 100)) &&
+        (!('prepTime' in data) || (data.prepTime is string && data.prepTime.size() <= 30)) &&
+        (!('descriptionKu' in data) || (data.descriptionKu is string && data.descriptionKu.size() <= 300)) &&
+        (!('descriptionAr' in data) || (data.descriptionAr is string && data.descriptionAr.size() <= 300)) &&
+        (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 300)) &&
+        (!('addons' in data) || (
+          data.addons is list &&
+          data.addons.size() <= 12 &&
+          (data.addons.size() == 0 || data.addons[0] is map)
+        )) &&
+        (!('brand' in data) || (data.brand is string && data.brand.size() <= 80)) &&
+        (!('warranty' in data) || (data.warranty is string && data.warranty.size() <= 80)) &&
+        (!('sizes' in data) || (
+          data.sizes is list &&
+          data.sizes.size() <= 12 &&
+          (data.sizes.size() == 0 || (data.sizes[0] is string && data.sizes[0].size() <= 24))
+        )) &&
+        (!('colors' in data) || (
+          data.colors is list &&
+          data.colors.size() <= 12 &&
+          (data.colors.size() == 0 || (data.colors[0] is string && data.colors[0].size() <= 32))
+        )) &&
+        (!('variants' in data) || (
+          data.variants is list &&
+          data.variants.size() <= 12 &&
+          (data.variants.size() == 0 || (data.variants[0] is string && data.variants[0].size() <= 64))
+        )) &&
+        (!('material' in data) || (data.material is string && data.material.size() <= 100)) &&
+        (!('dimensions' in data) || (data.dimensions is string && data.dimensions.size() <= 80)) &&
+        (!('isFragile' in data) || data.isFragile is bool) &&
+        (!('colorSwatches' in data) || (
+          data.colorSwatches is list &&
+          data.colorSwatches.size() <= 8 &&
+          (data.colorSwatches.size() == 0 || (data.colorSwatches[0] is string && data.colorSwatches[0].size() <= 40))
+        )) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -261,9 +304,18 @@ service cloud.firestore {
         data.cart is list && data.cart.size() <= 60 &&
         (data.cart.size() == 0 || (
           data.cart[0] is map &&
-          data.cart[0].keys().hasOnly(['productId', 'quantity']) &&
+          data.cart[0].keys().hasOnly([
+            'productId', 'quantity', 'selectedSize', 'selectedColor',
+            'selectedVariant', 'selectedOptionLabel', 'selectedAddonIds', 'kitchenNote'
+          ]) &&
           data.cart[0].productId is string && data.cart[0].productId.size() <= 80 &&
-          data.cart[0].quantity is number && data.cart[0].quantity >= 1 && data.cart[0].quantity <= 50
+          data.cart[0].quantity is number && data.cart[0].quantity >= 1 && data.cart[0].quantity <= 50 &&
+          (!('selectedSize' in data.cart[0]) || (data.cart[0].selectedSize is string && data.cart[0].selectedSize.size() <= 40)) &&
+          (!('selectedColor' in data.cart[0]) || (data.cart[0].selectedColor is string && data.cart[0].selectedColor.size() <= 40)) &&
+          (!('selectedVariant' in data.cart[0]) || (data.cart[0].selectedVariant is string && data.cart[0].selectedVariant.size() <= 80)) &&
+          (!('selectedOptionLabel' in data.cart[0]) || (data.cart[0].selectedOptionLabel is string && data.cart[0].selectedOptionLabel.size() <= 140)) &&
+          (!('selectedAddonIds' in data.cart[0]) || (data.cart[0].selectedAddonIds is list && data.cart[0].selectedAddonIds.size() <= 12)) &&
+          (!('kitchenNote' in data.cart[0]) || (data.cart[0].kitchenNote is string && data.cart[0].kitchenNote.size() <= 200))
         )) &&
         (!('favoriteIds' in data) || (
           data.favoriteIds is list &&
@@ -306,16 +358,28 @@ service cloud.firestore {
           'productId', 'nameKu', 'nameAr', 'nameEn', 'size', 'quantity', 'ourPrice', 'marketPrice', 'lineTotal'
         ]) &&
         data.items[0].keys().hasOnly([
-          'productId', 'nameKu', 'nameAr', 'nameEn', 'size', 'quantity', 'ourPrice', 'marketPrice', 'lineTotal'
+          'productId', 'nameKu', 'nameAr', 'nameEn', 'size', 'quantity', 'ourPrice', 'marketPrice', 'lineTotal',
+          'restaurantName', 'brand', 'warranty', 'selectedSize', 'selectedColor',
+          'selectedVariant', 'selectedOptionLabel', 'selectedAddons', 'kitchenNote', 'isFragile'
         ]) &&
         data.items[0].quantity is number && data.items[0].quantity >= 1 && data.items[0].quantity <= 50 &&
         data.items[0].ourPrice is number && data.items[0].ourPrice > 0 &&
+        (!('restaurantName' in data.items[0]) || (data.items[0].restaurantName is string && data.items[0].restaurantName.size() <= 100)) &&
+        (!('brand' in data.items[0]) || (data.items[0].brand is string && data.items[0].brand.size() <= 80)) &&
+        (!('warranty' in data.items[0]) || (data.items[0].warranty is string && data.items[0].warranty.size() <= 80)) &&
+        (!('selectedSize' in data.items[0]) || (data.items[0].selectedSize is string && data.items[0].selectedSize.size() <= 40)) &&
+        (!('selectedColor' in data.items[0]) || (data.items[0].selectedColor is string && data.items[0].selectedColor.size() <= 40)) &&
+        (!('selectedVariant' in data.items[0]) || (data.items[0].selectedVariant is string && data.items[0].selectedVariant.size() <= 80)) &&
+        (!('selectedOptionLabel' in data.items[0]) || (data.items[0].selectedOptionLabel is string && data.items[0].selectedOptionLabel.size() <= 140)) &&
+        (!('selectedAddons' in data.items[0]) || (data.items[0].selectedAddons is list && data.items[0].selectedAddons.size() <= 12)) &&
+        (!('kitchenNote' in data.items[0]) || (data.items[0].kitchenNote is string && data.items[0].kitchenNote.size() <= 200)) &&
+        (!('isFragile' in data.items[0]) || data.items[0].isFragile is bool) &&
         data.subtotal is number && data.subtotal > 0 && data.subtotal <= 50000000 &&
         data.totalSavings is number && data.totalSavings >= 0 && data.totalSavings <= 50000000 &&
         data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 500000 &&
         data.grandTotal is number && data.grandTotal == data.subtotal + data.deliveryFee &&
         data.status in ['New', 'Called', 'Confirmed', 'Bought', 'Delivered', 'Cancelled', 'Fake'] &&
-        (!('departmentId' in data) || isValidDepartmentId(data.departmentId)) &&
+        (!('departmentId' in data) || isValidOrderDepartmentId(data.departmentId)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
